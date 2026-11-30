@@ -377,7 +377,13 @@ current_rec.recommendation_number,
         current_rec.capaian
       ) AS capaian,
 
-      quarter_history.triwulan AS triwulan,
+      CASE
+  WHEN folder_quarter.id IS NOT NULL
+    AND folder_quarter.triwulan_aktif IS NULL
+    AND $1::SMALLINT IS NULL
+  THEN NULL
+  ELSE quarter_history.triwulan
+END AS triwulan,
 
       current_rec.created_at,
       current_rec.updated_at
@@ -544,16 +550,25 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    const folderQuarter = Number(body.triwulan);
+    const rawFolderQuarter = body.triwulan;
+
+    const folderQuarter =
+      rawFolderQuarter === null ||
+      rawFolderQuarter === undefined ||
+      rawFolderQuarter === ""
+        ? null
+        : Number(rawFolderQuarter);
 
     if (
-      !Number.isInteger(folderQuarter) ||
-      ![1, 2, 3, 4].includes(folderQuarter)
+      folderQuarter !== null &&
+      (!Number.isInteger(folderQuarter) ||
+        ![1, 2, 3, 4].includes(folderQuarter))
     ) {
       return NextResponse.json(
         {
           ok: false,
-          message: "Triwulan folder LHP wajib dipilih dari 1 sampai 4.",
+          message:
+            "Triwulan folder harus bernilai 1 sampai 4 atau Belum Ditentukan.",
         },
         { status: 400 }
       );
@@ -565,28 +580,9 @@ export async function POST(request: NextRequest) {
 
     for (let i = 0; i < recommendationList.length; i++) {
       const item = recommendationList[i];
-      const itemQuarter =
-        item.triwulan === null ||
-        item.triwulan === undefined ||
-        item.triwulan === ""
-          ? folderQuarter
-          : Number(item.triwulan);
 
-      if (
-        !Number.isInteger(itemQuarter) ||
-        ![1, 2, 3, 4].includes(itemQuarter)
-      ) {
-        return NextResponse.json(
-          {
-            ok: false,
-            message: `Pilihan triwulan rekomendasi ke-${i + 1} tidak valid.`,
-          },
-          { status: 400 }
-        );
-      }
-
-      // Jika tidak dipilih, rekomendasi mengikuti triwulan folder.
-      item.triwulan = itemQuarter;
+      // Semua rekomendasi mengikuti triwulan folder.
+      item.triwulan = folderQuarter;
 
       if (!item.followUpStatus) {
         return NextResponse.json(
@@ -723,30 +719,33 @@ export async function POST(request: NextRequest) {
 
       insertedRows.push(insertedRecommendation);
 
-      await client.query(
-        `
-        INSERT INTO public.recommendation_quarter_history (
-          recommendation_id,
-          tahun_periode,
-          triwulan,
-          follow_up_status,
-          saldo_status,
-          capaian
-        )
-        VALUES ($1, $2, $3, $4, $5, $6)
-        ON CONFLICT (recommendation_id, tahun_periode, triwulan)
-        DO NOTHING
-        RETURNING id
-        `,
-        [
-          insertedRecommendation.id,
-          tahunPeriode,
-          item.triwulan,
-          item.followUpStatus,
-          item.saldoStatus,
-          capaian,
-        ]
-      );
+      // Simpan riwayat hanya jika triwulan folder sudah ditentukan.
+      if (folderQuarter !== null) {
+        await client.query(
+          `
+    INSERT INTO public.recommendation_quarter_history (
+      recommendation_id,
+      tahun_periode,
+      triwulan,
+      follow_up_status,
+      saldo_status,
+      capaian
+    )
+    VALUES ($1, $2, $3, $4, $5, $6)
+    ON CONFLICT (recommendation_id, tahun_periode, triwulan)
+    DO NOTHING
+    RETURNING id
+    `,
+          [
+            insertedRecommendation.id,
+            tahunPeriode,
+            folderQuarter,
+            item.followUpStatus,
+            item.saldoStatus,
+            capaian,
+          ]
+        );
+      }
 
       nextNumber++;
     }
@@ -769,7 +768,8 @@ export async function POST(request: NextRequest) {
     lha_number,
     tahun_periode
   )
-  DO NOTHING
+  DO UPDATE SET
+    updated_at = CURRENT_TIMESTAMP
   `,
       [source, category, lhaNumber, tahunPeriode, folderQuarter]
     );
@@ -1379,7 +1379,14 @@ export async function PATCH(request: NextRequest) {
       const category = body.category;
       const lhaNumber = body.lha_number;
       const tahunPeriode = parseYear(body.tahun_periode ?? body.year);
-      const targetQuarter = Number(body.triwulan);
+      const rawTargetQuarter = body.triwulan;
+
+      const targetQuarter =
+        rawTargetQuarter === null ||
+        rawTargetQuarter === undefined ||
+        rawTargetQuarter === ""
+          ? null
+          : Number(rawTargetQuarter);
 
       if (!source || !category || !lhaNumber || tahunPeriode === null) {
         return NextResponse.json(
@@ -1392,13 +1399,15 @@ export async function PATCH(request: NextRequest) {
       }
 
       if (
-        !Number.isInteger(targetQuarter) ||
-        ![1, 2, 3, 4].includes(targetQuarter)
+        targetQuarter !== null &&
+        (!Number.isInteger(targetQuarter) ||
+          ![1, 2, 3, 4].includes(targetQuarter))
       ) {
         return NextResponse.json(
           {
             ok: false,
-            message: "Triwulan folder harus bernilai 1 sampai 4.",
+            message:
+              "Triwulan harus bernilai 1 sampai 4 atau Belum Ditentukan.",
           },
           { status: 400 }
         );
@@ -1463,6 +1472,52 @@ export async function PATCH(request: NextRequest) {
         throw new Error(
           `Folder memiliki riwayat yang sudah difinalisasi (${quarters}). Batalkan finalisasi terkait terlebih dahulu.`
         );
+      }
+      // Jika triwulan dikosongkan, cukup ubah penempatan folder.
+      // Riwayat triwulan sebelumnya tetap disimpan dan tidak dihapus.
+      if (targetQuarter === null) {
+        await client.query(
+          `
+    INSERT INTO public.recommendation_folder_quarter (
+      source,
+      category,
+      lha_number,
+      tahun_periode,
+      triwulan,
+      triwulan_aktif
+    )
+    VALUES ($1, $2, $3, $4, NULL, NULL)
+
+    ON CONFLICT (
+      source,
+      category,
+      lha_number,
+      tahun_periode
+    )
+    DO UPDATE SET
+      triwulan = NULL,
+      triwulan_aktif = NULL,
+      updated_at = CURRENT_TIMESTAMP
+    `,
+          [source, category, lhaNumber, tahunPeriode]
+        );
+
+        await client.query("COMMIT");
+
+        return NextResponse.json({
+          ok: true,
+          message:
+            "Folder berhasil diatur ke Belum Ditentukan. Riwayat triwulan sebelumnya tetap disimpan.",
+          data: {
+            source,
+            category,
+            lha_number: lhaNumber,
+            tahun_periode: tahunPeriode,
+            folder_triwulan: null,
+            folder_triwulan_aktif: null,
+            jumlah_rekomendasi: folderResult.rows.length,
+          },
+        });
       }
 
       // 3. Pastikan triwulan tujuan belum difinalisasi.
@@ -1832,21 +1887,6 @@ WHERE
         riwayat_sebelumnya_dipertahankan: activeHistories.length,
       },
     });
-
-    await client.query("COMMIT");
-
-    return NextResponse.json({
-      ok: true,
-      message: `Rekomendasi berhasil ditambahkan ke riwayat TW${targetQuarter}. Riwayat sebelumnya tetap dipertahankan.`,
-      data: {
-        id,
-        tahun_periode: tahunPeriode,
-        triwulan_sebelumnya: previousQuarter,
-        triwulan: targetQuarter,
-        follow_up_status: followUpStatus,
-        saldo_status: saldoStatus,
-      },
-    });
   } catch (error) {
     try {
       await client.query("ROLLBACK");
@@ -1978,24 +2018,26 @@ export async function DELETE(request: NextRequest) {
       throw new Error("Gagal menghapus rekomendasi.");
     }
     // Hitung ulang jumlah rekomendasi asli setelah penghapusan.
+
     await client.query(
       `
-  UPDATE recommendations
+  UPDATE public.recommendations AS target
   SET
     recommendation_count = (
-      SELECT COUNT(*)
-      FROM recommendations r
-      WHERE r.lha_number = recommendations.lha_number
-        AND r.source = recommendations.source
-        AND r.category = recommendations.category
-        AND r.tahun_periode = recommendations.tahun_periode
+      SELECT COUNT(*)::INTEGER
+      FROM public.recommendations AS r
+      WHERE r.lha_number = target.lha_number
+        AND r.source = target.source
+        AND r.category = target.category
+        AND r.tahun_periode = target.tahun_periode
         AND r.asal_recommendation_id IS NULL
     ),
     updated_at = CURRENT_TIMESTAMP
-  WHERE lha_number = $1
-    AND source = $2
-    AND category = $3
-    AND tahun_periode = $4
+  WHERE target.lha_number = $1
+    AND target.source = $2
+    AND target.category = $3
+    AND target.tahun_periode = $4
+    AND target.asal_recommendation_id IS NULL
   `,
       [
         deleted.lha_number,

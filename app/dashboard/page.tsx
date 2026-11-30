@@ -100,7 +100,7 @@ export default function DashboardPage() {
   );
 
   const [rumusPersentaseSaldo, setRumusPersentaseSaldo] = useState(
-    "((70% * tl_belum_tuntas) + tl_sudah_tuntas) / saldo"
+    "masuk_saldo / total_rekomendasi"
   );
 
   const [rumusIndeks, setRumusIndeks] = useState(
@@ -175,6 +175,11 @@ export default function DashboardPage() {
       }
 
       if (!capaianRes.ok || !capaianJson?.ok) {
+        console.error("DETAIL ERROR API CAPAIAN:", {
+          status: capaianRes.status,
+          response: capaianJson,
+        });
+
         throw new Error(
           [
             capaianJson?.message || "Gagal mengambil data capaian",
@@ -196,8 +201,7 @@ export default function DashboardPage() {
         );
 
         setRumusPersentaseSaldo(
-          savedRumus.rumus_persentase_saldo ??
-            "((70% * tl_belum_tuntas) + tl_sudah_tuntas) / saldo"
+          savedRumus.rumus_persentase_saldo ?? "masuk_saldo / total_rekomendasi"
         );
         setRumusIndeks(savedRumus.rumus_indeks ?? "min(capaian / 0.62, 1.2)");
       }
@@ -614,7 +618,11 @@ export default function DashboardPage() {
   const masukSaldoGlobal = safeNumber(summary?.masukSaldo);
   const belumSaldoGlobal = safeNumber(summary?.belumSaldo);
 
-  const persentaseSaldoGlobal = safeNumber(summary?.persentaseSaldo);
+  const persentaseSaldoGlobal =
+    capaianData?.persentase_saldo !== undefined &&
+    capaianData?.persentase_saldo !== null
+      ? safeNumber(capaianData.persentase_saldo) * 100
+      : safeNumber(summary?.persentaseSaldo);
 
   const capaianOtomatis = safeNumber(
     capaianData?.capaian_otomatis ?? summary?.capaian
@@ -1107,11 +1115,11 @@ export default function DashboardPage() {
         <section className="mb-6">
           <div className="mb-4">
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#F0C85A]">
-              Executive Summary
+              RINGKASAN DATA KESELURUHAN
             </p>
 
             <h2 className="mt-1 text-xl font-bold text-white">
-              Ringkasan Kinerja APF
+              Data Rekomendasi Kinerja APF
             </h2>
           </div>
 
@@ -3149,7 +3157,7 @@ export default function DashboardPage() {
               />
 
               <p className="mt-2 text-xs leading-5 text-slate-500">
-                Variabel: saldo, tl_belum_tuntas, tl_sudah_tuntas, dan capaian.
+                Variabel: masuk_saldo dan total_rekomendasi.
               </p>
 
               <div className="mt-6 flex justify-end gap-3">

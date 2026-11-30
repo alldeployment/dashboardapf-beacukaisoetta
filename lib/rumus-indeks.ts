@@ -8,6 +8,8 @@ const VARIABEL_DIIZINKAN = [
   "belum_tl",
   "tl_belum_tuntas",
   "tl_sudah_tuntas",
+  "masuk_saldo",
+  "total_rekomendasi",
 ];
 
 const FUNGSI_DIIZINKAN = ["min", "max", "abs", "round"];
