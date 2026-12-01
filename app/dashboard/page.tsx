@@ -622,7 +622,9 @@ export default function DashboardPage() {
   const belumSaldoGlobal = safeNumber(summary?.belumSaldo);
 
   const persentaseSaldoGlobal =
-    capaianData?.persentase_saldo != null
+    summary?.persentaseSaldo != null
+      ? safeNumber(summary.persentaseSaldo)
+      : capaianData?.persentase_saldo != null
       ? safeNumber(capaianData.persentase_saldo) * 100
       : 0;
 
