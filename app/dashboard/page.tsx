@@ -57,6 +57,8 @@ type Recommendation = {
   tindak_lanjut?: string | null;
   capaian?: number | null;
   triwulan?: number | null;
+  folder_triwulan_aktif?: number | null;
+  triwulan_tidak_ditentukan?: boolean;
 };
 type TriwulanResult = {
   nomor: number;
@@ -640,6 +642,9 @@ export default function DashboardPage() {
     capaianData?.triwulan?.some(
       (item) => item.nomor === 4 && item.is_finalized
     ) ?? false;
+  const dashboardRecommendations = recommendations.filter(
+    (item) => item.triwulan_tidak_ditentukan !== true
+  );
   /*
   ============================================================
   BPK
@@ -659,7 +664,7 @@ export default function DashboardPage() {
     return status;
   };
 
-  const bpkRecommendations = recommendations.filter(
+  const bpkRecommendations = dashboardRecommendations.filter(
     (item) => (item.source ?? "").trim().toUpperCase() === "BPK"
   );
 
@@ -714,7 +719,7 @@ export default function DashboardPage() {
     bpkData.total
   );
   // RINGKASAN STATUS SALDO ITJEN
-  const itjenRecommendationsBySource = recommendations.filter(
+  const itjenRecommendationsBySource = dashboardRecommendations.filter(
     (item) => (item.source ?? "").trim().toUpperCase() === "ITJEN"
   );
   console.log(
@@ -808,7 +813,7 @@ export default function DashboardPage() {
     { item: Recommendation; group: Recommendation[] }
   >();
 
-  for (const item of recommendations) {
+  for (const item of dashboardRecommendations) {
     const source = (item.source ?? "").trim().toUpperCase();
     const lhaNumber = (item.lha_number ?? "").trim();
 
@@ -869,7 +874,7 @@ export default function DashboardPage() {
     })
     .sort((a, b) => b.sortDate - a.sortDate)
     .slice(0, 5);
-  const saldoRecommendations = recommendations.filter((item) => {
+  const saldoRecommendations = dashboardRecommendations.filter((item) => {
     const status = (item.saldo_status ?? "").trim().toUpperCase();
 
     return saldoFilter !== null && status === saldoFilter;
@@ -927,7 +932,10 @@ export default function DashboardPage() {
           tindak_lanjut: item.tindak_lanjut ?? "",
           followUpStatus: item.follow_up_status,
           saldoStatus: item.saldo_status,
-          triwulan: Number(item.triwulan),
+          triwulan_riwayat:
+            item.triwulan_tidak_ditentukan === true
+              ? null
+              : item.triwulan ?? item.folder_triwulan_aktif ?? null,
         }),
       });
 
@@ -2897,14 +2905,30 @@ export default function DashboardPage() {
                   </label>
 
                   <select
-                    required
-                    value={editingSaldoRecommendation.triwulan ?? ""}
-                    onChange={(e) =>
-                      updateSaldoEdit("triwulan", Number(e.target.value))
+                    value={
+                      editingSaldoRecommendation.triwulan_tidak_ditentukan ===
+                      true
+                        ? ""
+                        : editingSaldoRecommendation.triwulan ??
+                          editingSaldoRecommendation.folder_triwulan_aktif ??
+                          ""
                     }
+                    onChange={(e) => {
+                      const value = e.target.value;
+
+                      updateSaldoEdit(
+                        "triwulan",
+                        value === "" ? null : Number(value)
+                      );
+
+                      updateSaldoEdit(
+                        "triwulan_tidak_ditentukan",
+                        value === ""
+                      );
+                    }}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-800"
                   >
-                    <option value="">Pilih Triwulan</option>
+                    <option value="">Belum Ditentukan</option>
                     <option value="1">Triwulan 1</option>
                     <option value="2">Triwulan 2</option>
                     <option value="3">Triwulan 3</option>

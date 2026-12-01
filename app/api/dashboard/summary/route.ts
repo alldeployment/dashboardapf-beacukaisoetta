@@ -84,10 +84,11 @@ export async function GET(request: Request) {
     ) h ON TRUE
 
     WHERE r.asal_recommendation_id IS NULL
-      AND (
-        r.tahun_periode = $1
-        OR h.id IS NOT NULL
-      )
+    AND COALESCE(r.triwulan_tidak_ditentukan, FALSE) = FALSE
+    AND (
+      r.tahun_periode = $1
+      OR h.id IS NOT NULL
+    )
   )
 
   SELECT
@@ -152,10 +153,11 @@ export async function GET(request: Request) {
       LIMIT 1
     ) h ON TRUE
     WHERE r.asal_recommendation_id IS NULL
-      AND (
-        r.tahun_periode = $1
-        OR h.id IS NOT NULL
-      )
+    AND COALESCE(r.triwulan_tidak_ditentukan, FALSE) = FALSE
+    AND (
+      r.tahun_periode = $1
+      OR h.id IS NOT NULL
+    )
   ),
   bpk_unique AS (
     SELECT DISTINCT ON (
@@ -255,10 +257,11 @@ export async function GET(request: Request) {
           LIMIT 1
         ) h ON TRUE
         WHERE r.asal_recommendation_id IS NULL
-          AND (
-            r.tahun_periode = $1
-            OR h.id IS NOT NULL
-          )
+        AND COALESCE(r.triwulan_tidak_ditentukan, FALSE) = FALSE
+        AND (
+          r.tahun_periode = $1
+          OR h.id IS NOT NULL
+        )
       ),
       itjen_unique AS (
         SELECT DISTINCT ON (
