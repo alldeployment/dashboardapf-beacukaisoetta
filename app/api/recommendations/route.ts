@@ -199,6 +199,20 @@ async function ensureRecommendationSnapshotTable() {
       '((70% * tl_belum_tuntas) + (100% * tl_sudah_tuntas)) / saldo'
   `);
 }
+
+// Mengarsipkan data rekomendasi sebelum penghapusan.
+async function ensureRecommendationDeleteArchiveTable() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS public.recommendation_delete_archive (
+      id BIGSERIAL PRIMARY KEY,
+      original_recommendation_id INTEGER NOT NULL,
+      recommendation_data JSONB NOT NULL,
+      quarter_history JSONB NOT NULL DEFAULT '[]'::jsonb,
+      carry_forward_history JSONB NOT NULL DEFAULT '[]'::jsonb,
+      deleted_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+}
 function parseYear(value: unknown): number | null {
   if (value === null || value === undefined || value === "") {
     return null;
@@ -2391,6 +2405,7 @@ export async function DELETE(request: NextRequest) {
     await ensurePeriodColumn();
     await ensureQuarterHistoryTable();
     await ensureRecommendationSnapshotTable();
+    await ensureRecommendationDeleteArchiveTable();
 
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
@@ -2435,42 +2450,68 @@ export async function DELETE(request: NextRequest) {
     const deleted = recommendationResult.rows[0];
 
     // Cegah penghapusan rekomendasi yang sudah difinalisasi.
-    const finalizedHistoryResult = await client.query(
-      `
-  SELECT 1
-  FROM public.recommendation_quarter_history
-  WHERE recommendation_id = $1
-    AND is_finalized = TRUE
-  LIMIT 1
-  `,
-      [id]
-    );
+    // =====================================================
+    // ARSIPKAN REKOMENDASI DAN RIWAYAT SEBELUM DIHAPUS
+    // =====================================================
 
-    if (finalizedHistoryResult.rows.length > 0) {
-      throw new Error(
-        "Rekomendasi memiliki riwayat triwulan yang sudah difinalisasi sehingga tidak dapat dihapus."
-      );
-    }
-    // Cegah penghapusan rekomendasi yang masuk snapshot final.
-    const finalizedSnapshotResult = await client.query(
+    const historyArchiveResult = await client.query(
       `
-  SELECT 1
+  SELECT COALESCE(
+    jsonb_agg(
+      to_jsonb(h)
+      ORDER BY h.tahun_periode, h.triwulan, h.id
+    ),
+    '[]'::jsonb
+  ) AS rows
   FROM public.recommendation_quarter_history h
-  INNER JOIN public.dashboard_capaian_triwulan s
-    ON s.tahun = h.tahun_periode
-    AND s.triwulan = h.triwulan
   WHERE h.recommendation_id = $1
-    AND s.is_finalized = TRUE
-  LIMIT 1
   `,
       [id]
     );
 
-    if (finalizedSnapshotResult.rows.length > 0) {
-      throw new Error(
-        "Rekomendasi sudah masuk ke snapshot dashboard yang difinalisasi sehingga tidak dapat dihapus."
+    let carryForwardArchive: unknown[] = [];
+
+    const carryForwardTableResult = await client.query(`
+  SELECT
+    to_regclass(
+      'public.recommendation_quarter_carry_forward'
+    ) IS NOT NULL AS table_exists
+`);
+
+    if (carryForwardTableResult.rows[0]?.table_exists) {
+      const carryForwardResult = await client.query(
+        `
+    SELECT COALESCE(
+      jsonb_agg(to_jsonb(cf) ORDER BY cf.id),
+      '[]'::jsonb
+    ) AS rows
+    FROM public.recommendation_quarter_carry_forward cf
+    WHERE cf.recommendation_id = $1
+    `,
+        [id]
       );
+
+      carryForwardArchive = carryForwardResult.rows[0]?.rows ?? [];
     }
+
+    // Simpan data asli dan seluruh riwayatnya.
+    await client.query(
+      `
+  INSERT INTO public.recommendation_delete_archive (
+    original_recommendation_id,
+    recommendation_data,
+    quarter_history,
+    carry_forward_history
+  )
+  VALUES ($1, $2::jsonb, $3::jsonb, $4::jsonb)
+  `,
+      [
+        id,
+        JSON.stringify(deleted),
+        JSON.stringify(historyArchiveResult.rows[0]?.rows ?? []),
+        JSON.stringify(carryForwardArchive),
+      ]
+    );
 
     // Hapus rekomendasi setelah dipastikan belum difinalisasi.
     const deleteResult = await client.query(
