@@ -401,12 +401,13 @@ current_rec.recommendation_number,
       ) = TRUE
       THEN NULL
     
-      WHEN folder_quarter.id IS NOT NULL
-        AND folder_quarter.triwulan_aktif IS NULL
-        AND $1::SMALLINT IS NULL
-      THEN NULL
+      WHEN quarter_history.triwulan IS NOT NULL
+      THEN quarter_history.triwulan
     
-      ELSE quarter_history.triwulan
+      WHEN folder_quarter.triwulan_aktif IS NOT NULL
+      THEN folder_quarter.triwulan_aktif
+    
+      ELSE NULL
     END AS triwulan,
 
       current_rec.created_at,
@@ -1158,6 +1159,20 @@ export async function PUT(request: NextRequest) {
           `TW${requestedQuarter} sudah difinalisasi dan tidak dapat diubah.`
         );
       }
+      await client.query(
+        `
+        UPDATE public.recommendation_quarter_history
+        SET
+          is_active = FALSE,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE recommendation_id = $1
+          AND tahun_periode = $2
+          AND triwulan <> $3
+          AND is_active = TRUE
+          AND is_finalized = FALSE
+        `,
+        [id, effectiveYear, requestedQuarter]
+      );
 
       const targetHistoryResult = await client.query(
         `
@@ -1602,24 +1617,39 @@ export async function PATCH(request: NextRequest) {
       // 2. Jangan mengubah riwayat yang sudah difinalisasi.
       const finalizedSourceResult = await client.query(
         `
-        SELECT DISTINCT h.triwulan
+        SELECT DISTINCT latest.triwulan
         FROM public.recommendations r
-        INNER JOIN public.recommendation_quarter_history h
-          ON h.recommendation_id = r.id
+      
+        CROSS JOIN LATERAL (
+          SELECT
+            qh.triwulan,
+            qh.is_finalized
+          FROM public.recommendation_quarter_history qh
+          WHERE qh.recommendation_id = r.id
+            AND qh.tahun_periode = $4
+            AND qh.is_active = TRUE
+          ORDER BY
+            qh.updated_at DESC,
+            qh.triwulan DESC,
+            qh.id DESC
+          LIMIT 1
+        ) latest
+      
         LEFT JOIN public.dashboard_capaian_triwulan s
-          ON s.tahun = h.tahun_periode
-          AND s.triwulan = h.triwulan
+          ON s.tahun = $4
+          AND s.triwulan = latest.triwulan
+      
         WHERE r.source = $1
           AND r.category = $2
           AND r.lha_number = $3
           AND r.tahun_periode = $4
           AND r.asal_recommendation_id IS NULL
-          AND h.is_active = TRUE
           AND (
-            h.is_finalized = TRUE
-            OR s.is_finalized = TRUE
+            latest.is_finalized = TRUE
+            OR COALESCE(s.is_finalized, FALSE) = TRUE
           )
-        ORDER BY h.triwulan
+      
+        ORDER BY latest.triwulan
         `,
         [source, category, lhaNumber, tahunPeriode]
       );
@@ -1638,40 +1668,99 @@ export async function PATCH(request: NextRequest) {
       if (targetQuarter === null) {
         await client.query(
           `
-    INSERT INTO public.recommendation_folder_quarter (
-      source,
-      category,
-      lha_number,
-      tahun_periode,
-      triwulan,
-      triwulan_aktif
-    )
-    VALUES ($1, $2, $3, $4, NULL, NULL)
-
-    ON CONFLICT (
-      source,
-      category,
-      lha_number,
-      tahun_periode
-    )
-    DO UPDATE SET
-      triwulan = NULL,
-      triwulan_aktif = NULL,
-      updated_at = CURRENT_TIMESTAMP
-    `,
+          INSERT INTO public.recommendation_folder_quarter (
+            source,
+            category,
+            lha_number,
+            tahun_periode,
+            triwulan,
+            triwulan_aktif
+          )
+          VALUES ($1, $2, $3, $4, NULL, NULL)
+        
+          ON CONFLICT (
+            source,
+            category,
+            lha_number,
+            tahun_periode
+          )
+          DO UPDATE SET
+            triwulan = NULL,
+            triwulan_aktif = NULL,
+            updated_at = CURRENT_TIMESTAMP
+          `,
           [source, category, lhaNumber, tahunPeriode]
         );
         await client.query(
           `
-          UPDATE public.recommendations
+          UPDATE public.recommendations r
           SET
-            triwulan_tidak_ditentukan = FALSE,
+            follow_up_status = COALESCE(
+              (
+                SELECT h.follow_up_status
+                FROM public.recommendation_quarter_history h
+                WHERE h.recommendation_id = r.id
+                  AND h.tahun_periode = $4
+                  AND h.is_active = TRUE
+                ORDER BY h.updated_at DESC, h.id DESC
+                LIMIT 1
+              ),
+              r.follow_up_status
+            ),
+        
+            saldo_status = COALESCE(
+              (
+                SELECT h.saldo_status
+                FROM public.recommendation_quarter_history h
+                WHERE h.recommendation_id = r.id
+                  AND h.tahun_periode = $4
+                  AND h.is_active = TRUE
+                ORDER BY h.updated_at DESC, h.id DESC
+                LIMIT 1
+              ),
+              r.saldo_status
+            ),
+        
+            capaian = COALESCE(
+              (
+                SELECT h.capaian
+                FROM public.recommendation_quarter_history h
+                WHERE h.recommendation_id = r.id
+                  AND h.tahun_periode = $4
+                  AND h.is_active = TRUE
+                ORDER BY h.updated_at DESC, h.id DESC
+                LIMIT 1
+              ),
+              r.capaian
+            ),
+        
+            triwulan_tidak_ditentukan = TRUE,
             updated_at = CURRENT_TIMESTAMP
-          WHERE source = $1
-            AND category = $2
-            AND lha_number = $3
-            AND tahun_periode = $4
-            AND asal_recommendation_id IS NULL
+        
+          WHERE r.source = $1
+            AND r.category = $2
+            AND r.lha_number = $3
+            AND r.tahun_periode = $4
+            AND r.asal_recommendation_id IS NULL
+          `,
+          [source, category, lhaNumber, tahunPeriode]
+        );
+        await client.query(
+          `
+          UPDATE public.recommendation_quarter_history h
+          SET
+            is_active = FALSE,
+            updated_at = CURRENT_TIMESTAMP
+          FROM public.recommendations r
+          WHERE h.recommendation_id = r.id
+            AND r.source = $1
+            AND r.category = $2
+            AND r.lha_number = $3
+            AND r.tahun_periode = $4
+            AND r.asal_recommendation_id IS NULL
+            AND h.tahun_periode = $4
+            AND h.is_active = TRUE
+            AND h.is_finalized = FALSE
           `,
           [source, category, lhaNumber, tahunPeriode]
         );
@@ -1775,6 +1864,20 @@ export async function PATCH(request: NextRequest) {
 
         // Nonaktifkan riwayat aktif sebelumnya.
         // Data lama tetap tersimpan dan tidak dihapus.
+        await client.query(
+          `
+          UPDATE public.recommendation_quarter_history
+          SET
+            is_active = FALSE,
+            updated_at = CURRENT_TIMESTAMP
+          WHERE recommendation_id = $1
+            AND tahun_periode = $2
+            AND triwulan <> $3
+            AND is_active = TRUE
+            AND is_finalized = FALSE
+          `,
+          [recommendation.id, tahunPeriode, targetQuarter]
+        );
 
         // Buat atau aktifkan riwayat di triwulan tujuan.
         await client.query(
@@ -1799,11 +1902,14 @@ export async function PATCH(request: NextRequest) {
             triwulan
           )
           DO UPDATE SET
-            is_active = TRUE,
-            is_folder_fallback = FALSE,
-            folder_fallback_applied_at = NULL,
-            updated_at = CURRENT_TIMESTAMP
-          WHERE public.recommendation_quarter_history.is_finalized = FALSE
+  follow_up_status = EXCLUDED.follow_up_status,
+  saldo_status = EXCLUDED.saldo_status,
+  capaian = EXCLUDED.capaian,
+  is_active = TRUE,
+  is_folder_fallback = FALSE,
+  folder_fallback_applied_at = NULL,
+  updated_at = CURRENT_TIMESTAMP
+        WHERE public.recommendation_quarter_history.is_finalized = FALSE
           `,
           [
             recommendation.id,
@@ -1812,6 +1918,24 @@ export async function PATCH(request: NextRequest) {
             followUpStatus,
             saldoStatus,
             Number.isFinite(capaian) ? capaian : 0,
+          ]
+        );
+        await client.query(
+          `
+          UPDATE public.recommendations
+          SET
+            follow_up_status = $1,
+            saldo_status = $2,
+            capaian = $3,
+            triwulan_tidak_ditentukan = FALSE,
+            updated_at = CURRENT_TIMESTAMP
+          WHERE id = $4
+          `,
+          [
+            followUpStatus,
+            saldoStatus,
+            Number.isFinite(capaian) ? capaian : 0,
+            recommendation.id,
           ]
         );
 
@@ -1864,7 +1988,15 @@ export async function PATCH(request: NextRequest) {
 
     const id = Number(body.id);
     const tahunPeriode = parseYear(body.tahun_periode ?? body.year);
-    const targetQuarter = Number(body.triwulan);
+
+    const rawTargetQuarter = body.triwulan;
+
+    const targetQuarter =
+      rawTargetQuarter === null ||
+      rawTargetQuarter === undefined ||
+      rawTargetQuarter === ""
+        ? null
+        : Number(rawTargetQuarter);
 
     if (!Number.isInteger(id) || id <= 0 || tahunPeriode === null) {
       return NextResponse.json(
@@ -1877,8 +2009,9 @@ export async function PATCH(request: NextRequest) {
     }
 
     if (
-      !Number.isInteger(targetQuarter) ||
-      ![1, 2, 3, 4].includes(targetQuarter)
+      targetQuarter !== null &&
+      (!Number.isInteger(targetQuarter) ||
+        ![1, 2, 3, 4].includes(targetQuarter))
     ) {
       return NextResponse.json(
         {
@@ -1955,6 +2088,82 @@ export async function PATCH(request: NextRequest) {
         recommendation.capaian ??
         calculateCapaian(followUpStatus)
     );
+    if (targetQuarter === null) {
+      if (sourceHistory?.is_finalized === true) {
+        throw new Error(
+          `Riwayat TW${sourceHistory.triwulan} sudah difinalisasi.`
+        );
+      }
+
+      const finalizedFolderResult = await client.query(
+        `
+        SELECT fq.triwulan_aktif
+        FROM public.recommendations r
+        INNER JOIN public.recommendation_folder_quarter fq
+          ON fq.source = r.source
+          AND fq.category = r.category
+          AND fq.lha_number = r.lha_number
+          AND fq.tahun_periode = $2
+        INNER JOIN public.dashboard_capaian_triwulan s
+          ON s.tahun = fq.tahun_periode
+          AND s.triwulan = fq.triwulan_aktif
+        WHERE r.id = $1
+          AND fq.triwulan_aktif IS NOT NULL
+          AND s.is_finalized = TRUE
+        LIMIT 1
+        `,
+        [id, tahunPeriode]
+      );
+
+      if (finalizedFolderResult.rows.length > 0) {
+        throw new Error(
+          `Folder berada di TW${finalizedFolderResult.rows[0].triwulan_aktif} yang sudah difinalisasi.`
+        );
+      }
+
+      await client.query(
+        `
+        UPDATE public.recommendations
+        SET
+          follow_up_status = $1,
+          saldo_status = $2,
+          capaian = $3,
+          triwulan_tidak_ditentukan = TRUE,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = $4
+        `,
+        [followUpStatus, saldoStatus, capaian, id]
+      );
+
+      await client.query(
+        `
+        UPDATE public.recommendation_quarter_history
+        SET
+          is_active = FALSE,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE recommendation_id = $1
+          AND tahun_periode = $2
+          AND is_active = TRUE
+          AND is_finalized = FALSE
+        `,
+        [id, tahunPeriode]
+      );
+
+      await client.query("COMMIT");
+
+      return NextResponse.json({
+        ok: true,
+        message:
+          "Rekomendasi berhasil diatur ke Belum Ditentukan. Riwayat sebelumnya tetap disimpan.",
+        data: {
+          id,
+          tahun_periode: tahunPeriode,
+          triwulan: null,
+          follow_up_status: followUpStatus,
+          saldo_status: saldoStatus,
+        },
+      });
+    }
 
     // 5. Pastikan triwulan tujuan belum difinalisasi.
     const targetFinalizedResult = await client.query(
@@ -1973,6 +2182,82 @@ export async function PATCH(request: NextRequest) {
       throw new Error(
         `TW${targetQuarter} sudah difinalisasi dan tidak dapat menerima rekomendasi baru.`
       );
+    }
+    if (targetQuarter === null) {
+      if (sourceHistory?.is_finalized === true) {
+        throw new Error(
+          `Riwayat TW${sourceHistory.triwulan} sudah difinalisasi.`
+        );
+      }
+
+      const finalizedFolderResult = await client.query(
+        `
+        SELECT fq.triwulan_aktif
+        FROM public.recommendations r
+        INNER JOIN public.recommendation_folder_quarter fq
+          ON fq.source = r.source
+          AND fq.category = r.category
+          AND fq.lha_number = r.lha_number
+          AND fq.tahun_periode = $2
+        INNER JOIN public.dashboard_capaian_triwulan s
+          ON s.tahun = fq.tahun_periode
+          AND s.triwulan = fq.triwulan_aktif
+        WHERE r.id = $1
+          AND fq.triwulan_aktif IS NOT NULL
+          AND s.is_finalized = TRUE
+        LIMIT 1
+        `,
+        [id, tahunPeriode]
+      );
+
+      if (finalizedFolderResult.rows.length > 0) {
+        throw new Error(
+          `Folder berada di TW${finalizedFolderResult.rows[0].triwulan_aktif} yang sudah difinalisasi.`
+        );
+      }
+
+      await client.query(
+        `
+        UPDATE public.recommendations
+        SET
+          follow_up_status = $1,
+          saldo_status = $2,
+          capaian = $3,
+          triwulan_tidak_ditentukan = TRUE,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = $4
+        `,
+        [followUpStatus, saldoStatus, capaian, id]
+      );
+
+      await client.query(
+        `
+        UPDATE public.recommendation_quarter_history
+        SET
+          is_active = FALSE,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE recommendation_id = $1
+          AND tahun_periode = $2
+          AND is_active = TRUE
+          AND is_finalized = FALSE
+        `,
+        [id, tahunPeriode]
+      );
+
+      await client.query("COMMIT");
+
+      return NextResponse.json({
+        ok: true,
+        message:
+          "Rekomendasi berhasil diatur ke Belum Ditentukan. Riwayat sebelumnya tetap disimpan.",
+        data: {
+          id,
+          tahun_periode: tahunPeriode,
+          triwulan: null,
+          follow_up_status: followUpStatus,
+          saldo_status: saldoStatus,
+        },
+      });
     }
 
     // 6. Periksa riwayat tujuan.

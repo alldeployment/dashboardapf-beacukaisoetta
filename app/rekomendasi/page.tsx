@@ -462,7 +462,7 @@ export default function RekomendasiPage() {
    */
   const changeRecommendationQuarter = async (
     item: Recommendation,
-    quarter: number
+    quarter: number | null
   ) => {
     try {
       const response = await fetch("/api/recommendations", {
@@ -1496,11 +1496,12 @@ export default function RekomendasiPage() {
                           <select
                             value={item.triwulan ?? ""}
                             onChange={(e) => {
-                              const quarter = Number(e.target.value);
+                              const value = e.target.value;
 
-                              if (quarter >= 1 && quarter <= 4) {
-                                changeRecommendationQuarter(item, quarter);
-                              }
+                              void changeRecommendationQuarter(
+                                item,
+                                value === "" ? null : Number(value)
+                              );
                             }}
                             className="min-w-[140px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                           >
