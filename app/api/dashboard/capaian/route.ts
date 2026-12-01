@@ -590,7 +590,6 @@ COUNT(*) FILTER (
     ) h ON TRUE
 
     WHERE r.asal_recommendation_id IS NULL
-    AND COALESCE(r.triwulan_tidak_ditentukan, FALSE) = FALSE
     AND (
       $1::int IS NULL
       OR r.tahun_periode = $1::int
