@@ -239,16 +239,24 @@ export async function GET(request: Request) {
         SELECT
           r.id,
           r.source,
+          r.category,
           r.lha_number,
           r.recommendation_number,
           r.tahun_periode,
+    
           COALESCE(h.follow_up_status, r.follow_up_status)
-            AS follow_up_status
+            AS follow_up_status,
+    
+          COALESCE(h.saldo_status, r.saldo_status)
+            AS saldo_status
+    
         FROM public.recommendations r
+    
         LEFT JOIN LATERAL (
           SELECT
             qh.id,
-            qh.follow_up_status
+            qh.follow_up_status,
+            qh.saldo_status
           FROM public.recommendation_quarter_history qh
           WHERE qh.recommendation_id = r.id
             AND qh.tahun_periode = $1
@@ -256,13 +264,14 @@ export async function GET(request: Request) {
           ORDER BY qh.triwulan DESC, qh.id DESC
           LIMIT 1
         ) h ON TRUE
+    
         WHERE r.asal_recommendation_id IS NULL
-       
-        AND (
-          r.tahun_periode = $1
-          OR h.id IS NOT NULL
-        )
+          AND (
+            r.tahun_periode = $1
+            OR h.id IS NOT NULL
+          )
       ),
+    
       itjen_unique AS (
         SELECT DISTINCT ON (
           UPPER(TRIM(source)),
@@ -277,10 +286,15 @@ export async function GET(request: Request) {
           tahun_periode
         )
           id,
+          category,
+          saldo_status,
           follow_up_status,
           tahun_periode
+    
         FROM selected_recommendations
+    
         WHERE UPPER(TRIM(source)) = 'ITJEN'
+    
         ORDER BY
           UPPER(TRIM(source)),
           COALESCE(
@@ -294,6 +308,7 @@ export async function GET(request: Request) {
           tahun_periode,
           id DESC
       )
+    
       SELECT
         COUNT(*)::int AS total,
     
@@ -307,7 +322,39 @@ export async function GET(request: Request) {
     
         COUNT(*) FILTER (
           WHERE follow_up_status = 'SUDAH_TUNTAS'
-        )::int AS tl_sudah_tuntas
+        )::int AS tl_sudah_tuntas,
+    
+        COUNT(*) FILTER (
+          WHERE saldo_status = 'MASUK_SALDO'
+        )::int AS masuk_saldo,
+    
+        COUNT(*) FILTER (
+          WHERE saldo_status = 'BELUM_SALDO'
+        )::int AS belum_saldo,
+    
+        COUNT(*) FILTER (
+          WHERE UPPER(TRIM(category)) IN (
+            'KEUANGAN',
+            'LAPORAN KEUANGAN',
+            'LAPORAN_KEUANGAN'
+          )
+        )::int AS laporan_keuangan,
+    
+        COUNT(*) FILTER (
+          WHERE UPPER(TRIM(category)) IN (
+            'BUKAN_KEUANGAN',
+            'BUKAN KEUANGAN'
+          )
+        )::int AS bukan_keuangan,
+    
+        COUNT(*) FILTER (
+          WHERE UPPER(TRIM(category)) IN (
+            'TINDAK_PEMERIKSAAN',
+            'TINDAK PEMERIKSAAN',
+            'TINDAK_LANJUT_PEMERIKSAAN',
+            'TINDAK LANJUT PEMERIKSAAN'
+          )
+        )::int AS tindak_pemeriksaan
     
       FROM itjen_unique
       `,
@@ -421,10 +468,25 @@ export async function GET(request: Request) {
           total: Number(itjen.total) || 0,
 
           belumTl: Number(itjen.belum_tl) || 0,
-
           sudahTl: Number(itjen.tl_belum_tuntas) || 0,
-
           sudahTuntas: Number(itjen.tl_sudah_tuntas) || 0,
+
+          masukSaldo: Number(itjen.masuk_saldo) || 0,
+          belumSaldo: Number(itjen.belum_saldo) || 0,
+
+          persentaseSaldo:
+            Number(itjen.total) > 0
+              ? Number(
+                  (
+                    (Number(itjen.masuk_saldo) / Number(itjen.total)) *
+                    100
+                  ).toFixed(2)
+                )
+              : 0,
+
+          laporanKeuangan: Number(itjen.laporan_keuangan) || 0,
+          bukanKeuangan: Number(itjen.bukan_keuangan) || 0,
+          tindakPemeriksaan: Number(itjen.tindak_pemeriksaan) || 0,
         },
       },
     });

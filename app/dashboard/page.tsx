@@ -22,6 +22,9 @@ type Summary = {
     keuangan: number;
     bukanKeuangan: number;
     persentaseSaldo: number;
+    belumTl: number;
+    sudahTl: number;
+    sudahTuntas: number;
   };
 
   itjen: {
@@ -29,6 +32,12 @@ type Summary = {
     belumTl: number;
     sudahTl: number;
     sudahTuntas: number;
+    masukSaldo: number;
+    belumSaldo: number;
+    persentaseSaldo: number;
+    laporanKeuangan: number;
+    bukanKeuangan: number;
+    tindakPemeriksaan: number;
   };
 };
 
@@ -148,53 +157,79 @@ export default function DashboardPage() {
 
       const query = `?year=${year}`;
 
-      const [summaryRes, recommendationRes, capaianRes] = await Promise.all([
-        fetch(`/api/dashboard/summary${query}`, {
-          cache: "no-store",
-        }),
-        fetch(`/api/recommendations${query}`, {
-          cache: "no-store",
-        }),
-        fetch(`/api/dashboard/capaian${query}`, {
-          cache: "no-store",
-        }),
-      ]);
+      // Ambil ringkasan sebagai sumber utama dashboard.
+      const summaryRes = await fetch(`/api/dashboard/summary${query}`, {
+        cache: "no-store",
+      });
 
       const summaryJson = await summaryRes.json();
-      const recommendationJson = await recommendationRes.json();
-      const capaianJson = await capaianRes.json();
 
       if (!summaryRes.ok || !summaryJson?.ok) {
         throw new Error(
-          summaryJson?.message || "Gagal mengambil summary dashboard"
+          summaryJson?.message || "Gagal mengambil summary dashboard."
         );
       }
 
-      if (!recommendationRes.ok || !recommendationJson?.ok) {
-        throw new Error(
-          recommendationJson?.message || "Gagal mengambil data rekomendasi"
-        );
+      const summaryData = summaryJson.data ?? summaryJson.summary;
+
+      if (!summaryData) {
+        throw new Error("Data ringkasan dashboard tidak ditemukan.");
       }
 
-      if (!capaianRes.ok || !capaianJson?.ok) {
-        console.error("DETAIL ERROR API CAPAIAN:", {
-          status: capaianRes.status,
-          response: capaianJson,
-        });
+      // Tampilkan ringkasan tanpa menunggu API lainnya.
+      setSummary(summaryData);
 
-        throw new Error(
-          [
-            capaianJson?.message || "Gagal mengambil data capaian",
-            capaianJson?.error || "",
-          ]
-            .filter(Boolean)
-            .join(" - ")
+      // API detail dan capaian tidak boleh menghalangi ringkasan.
+      const [recommendationResult, capaianResult] = await Promise.allSettled([
+        fetch(`/api/recommendations${query}`, {
+          cache: "no-store",
+        }).then(async (response) => {
+          const json = await response.json();
+
+          if (!response.ok || !json?.ok) {
+            throw new Error(json?.message || "Gagal mengambil rekomendasi.");
+          }
+
+          return json;
+        }),
+
+        fetch(`/api/dashboard/capaian${query}`, {
+          cache: "no-store",
+        }).then(async (response) => {
+          const json = await response.json();
+
+          if (!response.ok || !json?.ok) {
+            throw new Error(json?.message || "Gagal mengambil data capaian.");
+          }
+
+          return json;
+        }),
+      ]);
+
+      if (recommendationResult.status === "fulfilled") {
+        const recommendationData = recommendationResult.value.data;
+
+        setRecommendations(
+          Array.isArray(recommendationData) ? recommendationData : []
         );
+      } else {
+        console.error("GAGAL MEMUAT REKOMENDASI:", recommendationResult.reason);
+
+        setRecommendations([]);
       }
-      setSummary(summaryJson.data ?? null);
-      setRecommendations(recommendationJson.data ?? []);
-      setCapaianData(capaianJson.data ?? null);
-      const savedRumus = capaianJson.data?.rumus;
+
+      let loadedCapaian: any = null;
+
+      if (capaianResult.status === "fulfilled") {
+        loadedCapaian = capaianResult.value.data ?? null;
+        setCapaianData(loadedCapaian);
+      } else {
+        console.error("GAGAL MEMUAT CAPAIAN:", capaianResult.reason);
+
+        setCapaianData(null);
+      }
+
+      const savedRumus = loadedCapaian?.rumus;
 
       if (savedRumus) {
         setRumusCapaian(
@@ -206,7 +241,10 @@ export default function DashboardPage() {
           savedRumus.rumus_persentase_saldo ??
             "((70% * tl_belum_tuntas) + (100% * tl_sudah_tuntas)) / saldo"
         );
-        setRumusIndeks(savedRumus.rumus_indeks ?? "min(capaian / 0.62, 1.2)");
+
+        setRumusIndeks(
+          savedRumus.rumus_indeks ?? "min(capaian / 81 * 100, 120%)"
+        );
       }
     } catch (err) {
       console.error("DASHBOARD ERROR:", err);
@@ -622,10 +660,10 @@ export default function DashboardPage() {
   const belumSaldoGlobal = safeNumber(summary?.belumSaldo);
 
   const persentaseSaldoGlobal =
-    summary?.persentaseSaldo != null
-      ? safeNumber(summary.persentaseSaldo)
-      : capaianData?.persentase_saldo != null
+    capaianData?.persentase_saldo != null
       ? safeNumber(capaianData.persentase_saldo) * 100
+      : summary?.persentaseSaldo != null
+      ? safeNumber(summary.persentaseSaldo)
       : 0;
 
   const capaianOtomatis = safeNumber(
@@ -644,9 +682,7 @@ export default function DashboardPage() {
     capaianData?.triwulan?.some(
       (item) => item.nomor === 4 && item.is_finalized
     ) ?? false;
-  const dashboardRecommendations = recommendations.filter(
-    (item) => item.triwulan_tidak_ditentukan !== true
-  );
+  const dashboardRecommendations = recommendations;
   /*
   ============================================================
   BPK
@@ -671,47 +707,24 @@ export default function DashboardPage() {
   );
 
   const bpkData = {
-    total: bpkRecommendations.length,
+    total: safeNumber(summary?.bpk?.total),
+    masukSaldo: safeNumber(summary?.bpk?.masukSaldo),
+    belumSaldo: safeNumber(summary?.bpk?.belumSaldo),
+    keuangan: safeNumber(summary?.bpk?.keuangan),
+    bukanKeuangan: safeNumber(summary?.bpk?.bukanKeuangan),
 
-    masukSaldo: bpkRecommendations.filter(
-      (item) => (item.saldo_status ?? "").trim().toUpperCase() === "MASUK_SALDO"
-    ).length,
-
-    belumSaldo: bpkRecommendations.filter(
-      (item) => (item.saldo_status ?? "").trim().toUpperCase() === "BELUM_SALDO"
-    ).length,
-
-    keuangan: bpkRecommendations.filter(
-      (item) => (item.category ?? "").trim().toUpperCase() === "KEUANGAN"
-    ).length,
-
-    bukanKeuangan: bpkRecommendations.filter(
-      (item) => (item.category ?? "").trim().toUpperCase() === "BUKAN_KEUANGAN"
-    ).length,
-
-    belumTl: bpkRecommendations.filter(
-      (item) => normalizeFollowUpStatus(item.follow_up_status) === "BELUM_TL"
-    ).length,
-
-    sudahTl: bpkRecommendations.filter(
-      (item) => normalizeFollowUpStatus(item.follow_up_status) === "SUDAH_TL"
-    ).length,
-
-    sudahTuntas: bpkRecommendations.filter(
-      (item) =>
-        normalizeFollowUpStatus(item.follow_up_status) === "SUDAH_TUNTAS"
-    ).length,
+    belumTl: safeNumber(summary?.bpk?.belumTl),
+    sudahTl: safeNumber(summary?.bpk?.sudahTl),
+    sudahTuntas: safeNumber(summary?.bpk?.sudahTuntas),
   };
 
-  const persentaseSaldo = safePercentageDecimal(
-    bpkData.masukSaldo,
-    bpkData.total
-  );
+  const persentaseSaldo = safeNumber(summary?.bpk?.persentaseSaldo);
 
   const persentaseBelumSaldo = safePercentage(
     bpkData.belumSaldo,
     bpkData.total
   );
+
   const persentaseBpkBelumTl = safePercentage(bpkData.belumTl, bpkData.total);
 
   const persentaseBpkSudahTl = safePercentage(bpkData.sudahTl, bpkData.total);
