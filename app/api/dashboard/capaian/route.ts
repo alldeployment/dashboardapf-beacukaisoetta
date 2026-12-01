@@ -9,7 +9,8 @@ type ModeIndeks = "MANUAL" | "OTOMATIS";
 const RUMUS_CAPAIAN_DEFAULT =
   "((70% * tl_belum_tuntas) + (100% * tl_sudah_tuntas)) / saldo";
 
-const RUMUS_PERSENTASE_SALDO_DEFAULT = "masuk_saldo / total_rekomendasi";
+const RUMUS_PERSENTASE_SALDO_DEFAULT =
+  "((70% * tl_belum_tuntas) + (100% * tl_sudah_tuntas)) / saldo";
 
 const RUMUS_INDEKS_DEFAULT = "min(capaian / 81 * 100, 120%)";
 
@@ -318,7 +319,7 @@ async function getOrCreateRumus() {
   
   ALTER TABLE public.pengaturan_rumus_capaian
   ADD COLUMN IF NOT EXISTS rumus_persentase_saldo TEXT
-  NOT NULL DEFAULT 'masuk_saldo / total_rekomendasi',
+  NOT NULL DEFAULT '((70% * tl_belum_tuntas) + (100% * tl_sudah_tuntas)) / saldo',
 
       ADD COLUMN IF NOT EXISTS rumus_triwulan_1 TEXT
       NOT NULL DEFAULT 'min(capaian / 0.40, 120%)',
@@ -338,10 +339,12 @@ async function getOrCreateRumus() {
 UPDATE public.pengaturan_rumus_capaian
 SET
 rumus_persentase_saldo = CASE
-WHEN TRIM(rumus_persentase_saldo) =
-  '((70% * tl_belum_tuntas) + tl_sudah_tuntas) / saldo'
-THEN 'masuk_saldo / total_rekomendasi'
-ELSE rumus_persentase_saldo
+  WHEN TRIM(COALESCE(rumus_persentase_saldo, '')) IN (
+    'masuk_saldo / total_rekomendasi',
+    '((70% * tl_belum_tuntas) + tl_sudah_tuntas) / saldo'
+  )
+  THEN '((70% * tl_belum_tuntas) + (100% * tl_sudah_tuntas)) / saldo'
+  ELSE rumus_persentase_saldo
 END,
   rumus_triwulan_1 = CASE
     WHEN TRIM(rumus_triwulan_1) =
@@ -942,17 +945,14 @@ export async function GET(request: Request) {
       RUMUS_PERSENTASE_SALDO_DEFAULT;
 
     const masukSaldo = Number(summary?.masuk_saldo ?? 0);
+
     const masukTLBelumTuntas = Number(summary?.masuk_tl_belum_tuntas ?? 0);
+
     const masukTLSudahTuntas = Number(summary?.masuk_tl_sudah_tuntas ?? 0);
 
     const persentaseSaldoOtomatis =
-      totalRekomendasi > 0
+      masukSaldo > 0
         ? hitungRumusIndeks(normalizePercentLiterals(rumusPersentaseSaldo), {
-            masuk_saldo: masukSaldo,
-            total_rekomendasi: totalRekomendasi,
-
-            // Variabel lama tetap disediakan
-            // untuk kompatibilitas rumus khusus.
             saldo: masukSaldo,
             tl_belum_tuntas: masukTLBelumTuntas,
             tl_sudah_tuntas: masukTLSudahTuntas,

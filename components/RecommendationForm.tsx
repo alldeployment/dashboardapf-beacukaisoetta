@@ -296,9 +296,8 @@ export default function RecommendationForm({
           tahun_riwayat: Number(
             editingData!.tahun_riwayat ?? selectedYear ?? tahunPeriode
           ),
-          triwulan_riwayat: items[0].triwulan
-            ? Number(items[0].triwulan)
-            : Number(editingData!.triwulan ?? editingData!.folder_triwulan),
+          triwulan_riwayat:
+            items[0].triwulan === "" ? null : Number(items[0].triwulan),
 
           // DATA BARU
           no_temuan: items[0].noTemuan.trim(),

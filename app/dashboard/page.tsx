@@ -100,7 +100,7 @@ export default function DashboardPage() {
   );
 
   const [rumusPersentaseSaldo, setRumusPersentaseSaldo] = useState(
-    "masuk_saldo / total_rekomendasi"
+    "((70% * tl_belum_tuntas) + (100% * tl_sudah_tuntas)) / saldo"
   );
 
   const [rumusIndeks, setRumusIndeks] = useState(
@@ -201,7 +201,8 @@ export default function DashboardPage() {
         );
 
         setRumusPersentaseSaldo(
-          savedRumus.rumus_persentase_saldo ?? "masuk_saldo / total_rekomendasi"
+          savedRumus.rumus_persentase_saldo ??
+            "((70% * tl_belum_tuntas) + (100% * tl_sudah_tuntas)) / saldo"
         );
         setRumusIndeks(savedRumus.rumus_indeks ?? "min(capaian / 0.62, 1.2)");
       }
@@ -619,10 +620,9 @@ export default function DashboardPage() {
   const belumSaldoGlobal = safeNumber(summary?.belumSaldo);
 
   const persentaseSaldoGlobal =
-    capaianData?.persentase_saldo !== undefined &&
-    capaianData?.persentase_saldo !== null
+    capaianData?.persentase_saldo != null
       ? safeNumber(capaianData.persentase_saldo) * 100
-      : safeNumber(summary?.persentaseSaldo);
+      : 0;
 
   const capaianOtomatis = safeNumber(
     capaianData?.capaian_otomatis ?? summary?.capaian
@@ -3157,7 +3157,7 @@ export default function DashboardPage() {
               />
 
               <p className="mt-2 text-xs leading-5 text-slate-500">
-                Variabel: masuk_saldo dan total_rekomendasi.
+                Variabel: saldo, tl_belum_tuntas, dan tl_sudah_tuntas.
               </p>
 
               <div className="mt-6 flex justify-end gap-3">

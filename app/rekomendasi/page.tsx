@@ -497,7 +497,10 @@ export default function RekomendasiPage() {
       );
     }
   };
-  const changeFolderQuarter = async (folder: LhpFolder, quarter: number) => {
+  const changeFolderQuarter = async (
+    folder: LhpFolder,
+    quarter: number | null
+  ) => {
     try {
       const response = await fetch("/api/recommendations", {
         method: "PATCH",
@@ -516,12 +519,17 @@ export default function RekomendasiPage() {
 
       const result = await readApiJson(response);
 
-      if (!response.ok) {
+      if (!response.ok || result?.ok === false) {
         throw new Error(result?.message || "Gagal mengubah triwulan folder.");
       }
 
-      alert(result?.message || "Triwulan folder berhasil diubah.");
       await loadData(true);
+
+      alert(
+        quarter === null
+          ? "Triwulan folder berhasil dikembalikan menjadi Belum Ditentukan."
+          : "Triwulan folder berhasil diubah."
+      );
     } catch (error) {
       console.error(error);
 
@@ -630,9 +638,9 @@ export default function RekomendasiPage() {
         items: sortedItems,
         capaian: folderCapaian,
         triwulan:
-          first.folder_triwulan_aktif ??
-          first.folder_triwulan ??
-          first.triwulan,
+          first.folder_triwulan_aktif !== undefined
+            ? first.folder_triwulan_aktif
+            : first.folder_triwulan ?? null,
       };
     });
   }, [filteredData]);
@@ -1385,13 +1393,18 @@ export default function RekomendasiPage() {
                 </div>
 
                 <select
-                  value={detailFolder.triwulan ?? ""}
+                  value={
+                    detailFolder.triwulan == null
+                      ? ""
+                      : String(detailFolder.triwulan)
+                  }
                   onChange={(e) => {
-                    const quarter = Number(e.target.value);
+                    const value = e.target.value;
 
-                    if (quarter >= 1 && quarter <= 4) {
-                      changeFolderQuarter(detailFolder, quarter);
-                    }
+                    void changeFolderQuarter(
+                      detailFolder,
+                      value === "" ? null : Number(value)
+                    );
                   }}
                   className="w-full rounded-xl border border-amber-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800"
                 >
