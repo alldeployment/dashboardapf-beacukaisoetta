@@ -146,6 +146,11 @@ async function ensureQuarterHistoryTable() {
     ADD COLUMN IF NOT EXISTS is_folder_fallback BOOLEAN NOT NULL DEFAULT FALSE,
     ADD COLUMN IF NOT EXISTS folder_fallback_applied_at TIMESTAMPTZ
 `);
+  await pool.query(`
+ALTER TABLE public.recommendations
+ADD COLUMN IF NOT EXISTS triwulan_tidak_ditentukan
+  BOOLEAN NOT NULL DEFAULT FALSE
+`);
 }
 // Mencatat riwayat yang benar-benar dibuat oleh carry-forward.
 // Data ini digunakan untuk pembatalan finalisasi secara aman.
@@ -585,11 +590,12 @@ COUNT(*) FILTER (
     ) h ON TRUE
 
     WHERE r.asal_recommendation_id IS NULL
-      AND (
-        $1::int IS NULL
-        OR r.tahun_periode = $1::int
-        OR h.follow_up_status IS NOT NULL
-      )
+    AND COALESCE(r.triwulan_tidak_ditentukan, FALSE) = FALSE
+    AND (
+      $1::int IS NULL
+      OR r.tahun_periode = $1::int
+      OR h.follow_up_status IS NOT NULL
+    )
     `,
     [year]
   );
@@ -670,8 +676,9 @@ async function getSummaryTriwulanHistory(year: number, quarter: number) {
       ) h ON TRUE
 
       WHERE r.asal_recommendation_id IS NULL
-        AND (
-          h.id IS NOT NULL
+      AND COALESCE(r.triwulan_tidak_ditentukan, FALSE) = FALSE
+      AND (
+        h.id IS NOT NULL
 
           OR (
             NOT EXISTS (
@@ -1064,8 +1071,9 @@ async function createFolderFallbackHistory(
       AND COALESCE(fq.lha_number, '') = COALESCE(r.lha_number, '')
       AND fq.tahun_periode = $1
 
-    WHERE r.asal_recommendation_id IS NULL
+      WHERE r.asal_recommendation_id IS NULL
       AND r.tahun_periode = $1
+      AND COALESCE(r.triwulan_tidak_ditentukan, FALSE) = FALSE
       AND fq.triwulan_aktif = $2
      
 
@@ -1716,10 +1724,11 @@ export async function POST(request: Request) {
         ) h ON TRUE
     
         WHERE r.asal_recommendation_id IS NULL
-          AND (
-            h.id IS NOT NULL
-            OR (
-              NOT EXISTS (
+        AND COALESCE(r.triwulan_tidak_ditentukan, FALSE) = FALSE
+        AND (
+          h.id IS NOT NULL
+          OR (
+            NOT EXISTS (
                 SELECT 1
                 FROM public.recommendation_quarter_history existing_history
                 WHERE existing_history.recommendation_id = r.id
