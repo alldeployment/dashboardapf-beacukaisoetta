@@ -330,78 +330,73 @@ export async function GET(request: Request) {
       )
     
       SELECT
-        COUNT(*)::int AS total,
-    
-        COUNT(*) FILTER (
-          WHERE follow_up_status = 'BELUM_TL'
-        )::int AS belum_tl,
-        SELECT
-  COUNT(*)::int AS total,
+      COUNT(*)::int AS total,
 
-  COUNT(*) FILTER (
-    WHERE saldo_status = 'MASUK_SALDO'
-  )::int AS masuk_saldo,
+      COUNT(*) FILTER (
+        WHERE UPPER(TRIM(COALESCE(saldo_status, ''))) = 'MASUK_SALDO'
+      )::int AS masuk_saldo,
 
-  COUNT(*) FILTER (
-    WHERE saldo_status = 'BELUM_SALDO'
-  )::int AS belum_saldo,
+      COUNT(*) FILTER (
+        WHERE UPPER(TRIM(COALESCE(saldo_status, ''))) = 'BELUM_SALDO'
+      )::int AS belum_saldo,
 
-  COUNT(*) FILTER (
-    WHERE follow_up_status = 'BELUM_TL'
-  )::int AS belum_tl,
-    
-        COUNT(*) FILTER (
-          WHERE follow_up_status IN ('SUDAH_TL', 'BELUM_TUNTAS')
-        )::int AS tl_belum_tuntas,
-        
-        COUNT(*) FILTER (
-          WHERE follow_up_status = 'SUDAH_TUNTAS'
-        )::int AS tl_sudah_tuntas,
-        
-        COUNT(*) FILTER (
-          WHERE saldo_status = 'MASUK_SALDO'
-            AND follow_up_status IN ('SUDAH_TL', 'BELUM_TUNTAS')
-        )::int AS masuk_tl_belum_tuntas,
-        
-        COUNT(*) FILTER (
-          WHERE saldo_status = 'MASUK_SALDO'
-            AND follow_up_status = 'SUDAH_TUNTAS'
-        )::int AS masuk_tl_sudah_tuntas,
-        
-        COUNT(*) FILTER (
-          WHERE saldo_status = 'BELUM_SALDO'
-            AND follow_up_status IN ('SUDAH_TL', 'BELUM_TUNTAS')
-        )::int AS belum_saldo_tl_belum_tuntas,
-        
-        COUNT(*) FILTER (
-          WHERE saldo_status = 'BELUM_SALDO'
-            AND follow_up_status = 'SUDAH_TUNTAS'
-        )::int AS belum_saldo_tl_sudah_tuntas,
-        COUNT(*) FILTER (
-          WHERE UPPER(TRIM(category)) IN (
-            'KEUANGAN',
-            'LAPORAN KEUANGAN',
-            'LAPORAN_KEUANGAN'
-          )
-        )::int AS laporan_keuangan,
-    
-        COUNT(*) FILTER (
-          WHERE UPPER(TRIM(category)) IN (
-            'BUKAN_KEUANGAN',
-            'BUKAN KEUANGAN'
-          )
-        )::int AS bukan_keuangan,
-    
-        COUNT(*) FILTER (
-          WHERE UPPER(TRIM(category)) IN (
-            'TINDAK_PEMERIKSAAN',
-            'TINDAK PEMERIKSAAN',
-            'TINDAK_LANJUT_PEMERIKSAAN',
-            'TINDAK LANJUT PEMERIKSAAN'
-          )
-        )::int AS tindak_pemeriksaan
-    
-      FROM itjen_unique
+      COUNT(*) FILTER (
+        WHERE follow_up_status = 'BELUM_TL'
+      )::int AS belum_tl,
+
+      COUNT(*) FILTER (
+        WHERE follow_up_status IN ('SUDAH_TL', 'BELUM_TUNTAS')
+      )::int AS tl_belum_tuntas,
+
+      COUNT(*) FILTER (
+        WHERE follow_up_status = 'SUDAH_TUNTAS'
+      )::int AS tl_sudah_tuntas,
+
+      COUNT(*) FILTER (
+        WHERE saldo_status = 'MASUK_SALDO'
+          AND follow_up_status IN ('SUDAH_TL', 'BELUM_TUNTAS')
+      )::int AS masuk_tl_belum_tuntas,
+
+      COUNT(*) FILTER (
+        WHERE saldo_status = 'MASUK_SALDO'
+          AND follow_up_status = 'SUDAH_TUNTAS'
+      )::int AS masuk_tl_sudah_tuntas,
+
+      COUNT(*) FILTER (
+        WHERE saldo_status = 'BELUM_SALDO'
+          AND follow_up_status IN ('SUDAH_TL', 'BELUM_TUNTAS')
+      )::int AS belum_saldo_tl_belum_tuntas,
+
+      COUNT(*) FILTER (
+        WHERE saldo_status = 'BELUM_SALDO'
+          AND follow_up_status = 'SUDAH_TUNTAS'
+      )::int AS belum_saldo_tl_sudah_tuntas,
+
+      COUNT(*) FILTER (
+        WHERE UPPER(TRIM(category)) IN (
+          'KEUANGAN',
+          'LAPORAN KEUANGAN',
+          'LAPORAN_KEUANGAN'
+        )
+      )::int AS laporan_keuangan,
+
+      COUNT(*) FILTER (
+        WHERE UPPER(TRIM(category)) IN (
+          'BUKAN_KEUANGAN',
+          'BUKAN KEUANGAN'
+        )
+      )::int AS bukan_keuangan,
+
+      COUNT(*) FILTER (
+        WHERE UPPER(TRIM(category)) IN (
+          'TINDAK_PEMERIKSAAN',
+          'TINDAK PEMERIKSAAN',
+          'TINDAK_LANJUT_PEMERIKSAAN',
+          'TINDAK LANJUT PEMERIKSAAN'
+        )
+      )::int AS tindak_pemeriksaan
+
+    FROM itjen_unique
       `,
       [year]
     );
