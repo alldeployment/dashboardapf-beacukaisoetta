@@ -335,6 +335,20 @@ export async function GET(request: Request) {
         COUNT(*) FILTER (
           WHERE follow_up_status = 'BELUM_TL'
         )::int AS belum_tl,
+        SELECT
+  COUNT(*)::int AS total,
+
+  COUNT(*) FILTER (
+    WHERE saldo_status = 'MASUK_SALDO'
+  )::int AS masuk_saldo,
+
+  COUNT(*) FILTER (
+    WHERE saldo_status = 'BELUM_SALDO'
+  )::int AS belum_saldo,
+
+  COUNT(*) FILTER (
+    WHERE follow_up_status = 'BELUM_TL'
+  )::int AS belum_tl,
     
         COUNT(*) FILTER (
           WHERE follow_up_status IN ('SUDAH_TL', 'BELUM_TUNTAS')
