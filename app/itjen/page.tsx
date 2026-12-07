@@ -29,6 +29,7 @@ type Recommendation = {
   triwulan?: number | null;
   folder_triwulan?: number | null;
   folder_triwulan_aktif?: number | null;
+  triwulan_tidak_ditentukan?: boolean;
 };
 
 type Summary = {
@@ -36,6 +37,9 @@ type Summary = {
   selesai: number;
   proses: number;
   belum: number;
+  persentaseCapaianMasukSaldo: number;
+  persentaseCapaianBelumSaldo: number;
+  persentaseCapaianKeseluruhan: number;
 };
 
 export default function ItjenPage() {
@@ -45,6 +49,9 @@ export default function ItjenPage() {
     selesai: 0,
     proses: 0,
     belum: 0,
+    persentaseCapaianMasukSaldo: 0,
+    persentaseCapaianBelumSaldo: 0,
+    persentaseCapaianKeseluruhan: 0,
   });
 
   const [loading, setLoading] = useState(true);
@@ -122,6 +129,17 @@ export default function ItjenPage() {
           selesai: Number(itjenSummary.sudahTuntas ?? 0),
           proses: Number(itjenSummary.sudahTl ?? 0),
           belum: Number(itjenSummary.belumTl ?? 0),
+          persentaseCapaianMasukSaldo: Number(
+            itjenSummary.persentaseCapaianMasukSaldo ?? 0
+          ),
+
+          persentaseCapaianBelumSaldo: Number(
+            itjenSummary.persentaseCapaianBelumSaldo ?? 0
+          ),
+
+          persentaseCapaianKeseluruhan: Number(
+            itjenSummary.persentaseCapaianKeseluruhan ?? 0
+          ),
         });
       } else {
         console.error("Ringkasan ITJEN tidak tersedia:", summaryJson);
@@ -131,6 +149,9 @@ export default function ItjenPage() {
           selesai: 0,
           proses: 0,
           belum: 0,
+          persentaseCapaianMasukSaldo: 0,
+          persentaseCapaianBelumSaldo: 0,
+          persentaseCapaianKeseluruhan: 0,
         });
       }
 
@@ -439,9 +460,9 @@ export default function ItjenPage() {
                 {selesaiPercentage}%
               </span>
             </div>
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-green-100">
+            <div className="mt-2 h-3 overflow-hidden rounded-full bg-slate-200/70 p-[2px]">
               <div
-                className="h-full rounded-full bg-green-500 transition-all duration-700"
+                className="h-full rounded-full bg-gradient-to-r from-emerald-700 via-emerald-500 to-teal-400 transition-all duration-700"
                 style={{ width: `${selesaiPercentage}%` }}
               />
             </div>
@@ -499,7 +520,67 @@ export default function ItjenPage() {
             </div>
           </div>
         </section>
+        {/* TAMBAHAN TIGA CAPAIAN ITJEN */}
+        <section className="mb-7">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {[
+              {
+                label: "Capaian Masuk Saldo",
+                value: summary.persentaseCapaianMasukSaldo,
+                color: "text-emerald-700",
+                bar: "bg-gradient-to-r from-emerald-700 via-emerald-500 to-teal-400",
+                border: "border-emerald-100",
+              },
+              {
+                label: "Capaian Belum Masuk Saldo",
+                value: summary.persentaseCapaianBelumSaldo,
+                color: "text-orange-700",
+                bar: "bg-gradient-to-r from-orange-600 via-orange-500 to-amber-400",
+                border: "border-orange-100",
+              },
+              {
+                label: "Capaian Keseluruhan",
+                value: summary.persentaseCapaianKeseluruhan,
+                color: "text-[#9B7518]",
+                bar: "bg-gradient-to-r from-amber-600 via-yellow-500 to-yellow-300",
+                border: "border-[#D4A72C]/30",
+              },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className={`rounded-2xl border ${item.border} bg-white p-5 shadow-sm`}
+              >
+                <p className="text-xs font-semibold text-slate-500">
+                  {item.label}
+                </p>
 
+                <p className={`mt-3 text-3xl font-extrabold ${item.color}`}>
+                  {loading
+                    ? "—"
+                    : `${Number(item.value || 0).toLocaleString("id-ID", {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}%`}
+                </p>
+
+                <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-200/70 p-[2px]">
+                  <div
+                    className={`h-full rounded-full ${item.bar} transition-all duration-700`}
+                    style={{
+                      width: `${
+                        loading
+                          ? 0
+                          : Math.min(100, Math.max(0, Number(item.value || 0)))
+                      }%`,
+                    }}
+                  />
+                </div>
+
+                <p className="mt-2 text-[10px] text-slate-400"></p>
+              </div>
+            ))}
+          </div>
+        </section>
         {/* ANALYTICS */}
         <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <div className="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm lg:col-span-2">
@@ -526,22 +607,25 @@ export default function ItjenPage() {
                   label: "Sudah Tuntas",
                   value: summary.selesai,
                   percent: selesaiPercentage,
-                  color: "bg-green-500",
-                  dot: "bg-green-500",
+                  color:
+                    "bg-gradient-to-r from-emerald-700 via-emerald-500 to-teal-400",
+                  dot: "bg-emerald-500",
                 },
                 {
                   label: "Belum Tuntas",
                   value: summary.proses,
                   percent: prosesPercentage,
-                  color: "bg-amber-500",
+                  color:
+                    "bg-gradient-to-r from-amber-600 via-yellow-500 to-yellow-300",
                   dot: "bg-amber-500",
                 },
                 {
                   label: "Belum TL",
                   value: summary.belum,
                   percent: belumPercentage,
-                  color: "bg-red-500",
-                  dot: "bg-red-500",
+                  color:
+                    "bg-gradient-to-r from-orange-600 via-orange-500 to-amber-400",
+                  dot: "bg-orange-500",
                 },
               ].map((item) => (
                 <div key={item.label}>
@@ -559,7 +643,7 @@ export default function ItjenPage() {
                       </span>
                     </span>
                   </div>
-                  <div className="h-4 overflow-hidden rounded-full bg-slate-100">
+                  <div className="h-3 overflow-hidden rounded-full bg-slate-200/70 p-[2px]">
                     <div
                       className={`h-full rounded-full ${item.color} transition-all duration-700`}
                       style={{ width: `${item.percent}%` }}
@@ -637,6 +721,16 @@ export default function ItjenPage() {
                     summary.total > 0
                       ? Math.round((categoryTotal / summary.total) * 100)
                       : 0;
+                  const normalizedCategory = normalizeText(category).replace(
+                    /[\s-]+/g,
+                    "_"
+                  );
+
+                  const categoryBarColor = normalizedCategory.includes("BUKAN")
+                    ? "bg-gradient-to-r from-orange-600 via-orange-500 to-amber-400"
+                    : normalizedCategory.includes("KEUANGAN")
+                    ? "bg-gradient-to-r from-emerald-700 via-emerald-500 to-teal-400"
+                    : "bg-gradient-to-r from-amber-600 via-yellow-500 to-yellow-300";
 
                   return (
                     <div key={category}>
@@ -648,9 +742,9 @@ export default function ItjenPage() {
                           {categoryTotal}
                         </span>
                       </div>
-                      <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                      <div className="h-3 overflow-hidden rounded-full bg-slate-200/70 p-[2px]">
                         <div
-                          className="h-full rounded-full bg-[#D4A72C] transition-all duration-700"
+                          className={`h-full rounded-full ${categoryBarColor} transition-all duration-700`}
                           style={{ width: `${categoryPercentage}%` }}
                         />
                       </div>
@@ -874,14 +968,30 @@ export default function ItjenPage() {
                         </span>
                       </td>
                       <td className="px-6 py-5 text-center">
-                        <span className="inline-flex rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">
+                        <span className="inline-flex whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">
                           {(() => {
-                            const quarter =
-                              item.triwulan ??
-                              item.folder_triwulan_aktif ??
-                              item.folder_triwulan;
+                            if (item.triwulan_tidak_ditentukan === true) {
+                              return "Belum Ditentukan";
+                            }
 
-                            return quarter
+                            const quarterAsal = item.folder_triwulan ?? null;
+
+                            const quarterAktif =
+                              item.folder_triwulan_aktif ??
+                              item.triwulan ??
+                              null;
+
+                            if (
+                              quarterAsal !== null &&
+                              quarterAktif !== null &&
+                              Number(quarterAsal) !== Number(quarterAktif)
+                            ) {
+                              return `TW ${quarterAsal} → TW ${quarterAktif}`;
+                            }
+
+                            const quarter = quarterAktif ?? quarterAsal;
+
+                            return quarter !== null
                               ? `TW ${quarter}`
                               : "Belum Ditentukan";
                           })()}

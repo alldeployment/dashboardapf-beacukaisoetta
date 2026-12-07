@@ -220,7 +220,27 @@ export async function GET(request: Request) {
 
     COUNT(*) FILTER (
       WHERE follow_up_status = 'SUDAH_TUNTAS'
-    )::int AS tl_sudah_tuntas
+    )::int AS tl_sudah_tuntas,
+    
+    COUNT(*) FILTER (
+      WHERE saldo_status = 'MASUK_SALDO'
+        AND follow_up_status IN ('SUDAH_TL', 'BELUM_TUNTAS')
+    )::int AS masuk_tl_belum_tuntas,
+    
+    COUNT(*) FILTER (
+      WHERE saldo_status = 'MASUK_SALDO'
+        AND follow_up_status = 'SUDAH_TUNTAS'
+    )::int AS masuk_tl_sudah_tuntas,
+    
+    COUNT(*) FILTER (
+      WHERE saldo_status = 'BELUM_SALDO'
+        AND follow_up_status IN ('SUDAH_TL', 'BELUM_TUNTAS')
+    )::int AS belum_saldo_tl_belum_tuntas,
+    
+    COUNT(*) FILTER (
+      WHERE saldo_status = 'BELUM_SALDO'
+        AND follow_up_status = 'SUDAH_TUNTAS'
+    )::int AS belum_saldo_tl_sudah_tuntas
 
   FROM bpk_unique
   `,
@@ -319,19 +339,30 @@ export async function GET(request: Request) {
         COUNT(*) FILTER (
           WHERE follow_up_status IN ('SUDAH_TL', 'BELUM_TUNTAS')
         )::int AS tl_belum_tuntas,
-    
+        
         COUNT(*) FILTER (
           WHERE follow_up_status = 'SUDAH_TUNTAS'
         )::int AS tl_sudah_tuntas,
-    
+        
         COUNT(*) FILTER (
           WHERE saldo_status = 'MASUK_SALDO'
-        )::int AS masuk_saldo,
-    
+            AND follow_up_status IN ('SUDAH_TL', 'BELUM_TUNTAS')
+        )::int AS masuk_tl_belum_tuntas,
+        
+        COUNT(*) FILTER (
+          WHERE saldo_status = 'MASUK_SALDO'
+            AND follow_up_status = 'SUDAH_TUNTAS'
+        )::int AS masuk_tl_sudah_tuntas,
+        
         COUNT(*) FILTER (
           WHERE saldo_status = 'BELUM_SALDO'
-        )::int AS belum_saldo,
-    
+            AND follow_up_status IN ('SUDAH_TL', 'BELUM_TUNTAS')
+        )::int AS belum_saldo_tl_belum_tuntas,
+        
+        COUNT(*) FILTER (
+          WHERE saldo_status = 'BELUM_SALDO'
+            AND follow_up_status = 'SUDAH_TUNTAS'
+        )::int AS belum_saldo_tl_sudah_tuntas,
         COUNT(*) FILTER (
           WHERE UPPER(TRIM(category)) IN (
             'KEUANGAN',
@@ -364,6 +395,20 @@ export async function GET(request: Request) {
     const row = result.rows[0];
     const bpk = bpkResult.rows[0];
     const itjen = itjenResult.rows[0];
+    const hitungPersentaseCapaian = (
+      totalRekomendasi: number,
+      tlBelumTuntas: number,
+      tlSudahTuntas: number
+    ): number => {
+      if (totalRekomendasi <= 0) return 0;
+
+      return (
+        ((tlBelumTuntas * WEIGHTS.TL_BELUM_TUNTAS +
+          tlSudahTuntas * WEIGHTS.TL_SUDAH_TUNTAS) /
+          totalRekomendasi) *
+        100
+      );
+    };
 
     const total = Number(row.total) || 0;
 
@@ -408,6 +453,51 @@ export async function GET(request: Request) {
 
     const bpkPersentaseSaldo =
       bpkTotal > 0 ? (bpkMasukSaldo / bpkTotal) * 100 : 0;
+    // CAPAIAN BPK MASUK SALDO
+    const bpkCapaianMasukSaldo = hitungPersentaseCapaian(
+      bpkMasukSaldo,
+      Number(bpk.masuk_tl_belum_tuntas) || 0,
+      Number(bpk.masuk_tl_sudah_tuntas) || 0
+    );
+
+    // CAPAIAN BPK BELUM MASUK SALDO
+    const bpkCapaianBelumSaldo = hitungPersentaseCapaian(
+      Number(bpk.belum_saldo) || 0,
+      Number(bpk.belum_saldo_tl_belum_tuntas) || 0,
+      Number(bpk.belum_saldo_tl_sudah_tuntas) || 0
+    );
+
+    // CAPAIAN BPK KESELURUHAN
+    const bpkCapaianKeseluruhan = hitungPersentaseCapaian(
+      bpkTotal,
+      Number(bpk.tl_belum_tuntas) || 0,
+      Number(bpk.tl_sudah_tuntas) || 0
+    );
+
+    const itjenTotal = Number(itjen.total) || 0;
+    const itjenMasukSaldo = Number(itjen.masuk_saldo) || 0;
+    const itjenBelumSaldo = Number(itjen.belum_saldo) || 0;
+
+    // CAPAIAN ITJEN MASUK SALDO
+    const itjenCapaianMasukSaldo = hitungPersentaseCapaian(
+      itjenMasukSaldo,
+      Number(itjen.masuk_tl_belum_tuntas) || 0,
+      Number(itjen.masuk_tl_sudah_tuntas) || 0
+    );
+
+    // CAPAIAN ITJEN BELUM MASUK SALDO
+    const itjenCapaianBelumSaldo = hitungPersentaseCapaian(
+      itjenBelumSaldo,
+      Number(itjen.belum_saldo_tl_belum_tuntas) || 0,
+      Number(itjen.belum_saldo_tl_sudah_tuntas) || 0
+    );
+
+    // CAPAIAN ITJEN KESELURUHAN
+    const itjenCapaianKeseluruhan = hitungPersentaseCapaian(
+      itjenTotal,
+      Number(itjen.tl_belum_tuntas) || 0,
+      Number(itjen.tl_sudah_tuntas) || 0
+    );
 
     /*
      * =========================================================
@@ -462,6 +552,14 @@ export async function GET(request: Request) {
           bukanKeuangan: Number(bpk.bukan_keuangan) || 0,
 
           persentaseSaldo: Number(bpkPersentaseSaldo.toFixed(2)),
+
+          persentaseCapaianMasukSaldo: Number(bpkCapaianMasukSaldo.toFixed(2)),
+
+          persentaseCapaianBelumSaldo: Number(bpkCapaianBelumSaldo.toFixed(2)),
+
+          persentaseCapaianKeseluruhan: Number(
+            bpkCapaianKeseluruhan.toFixed(2)
+          ),
         },
 
         itjen: {
@@ -475,15 +573,21 @@ export async function GET(request: Request) {
           belumSaldo: Number(itjen.belum_saldo) || 0,
 
           persentaseSaldo:
-            Number(itjen.total) > 0
-              ? Number(
-                  (
-                    (Number(itjen.masuk_saldo) / Number(itjen.total)) *
-                    100
-                  ).toFixed(2)
-                )
+            itjenTotal > 0
+              ? Number(((itjenMasukSaldo / itjenTotal) * 100).toFixed(2))
               : 0,
 
+          persentaseCapaianMasukSaldo: Number(
+            itjenCapaianMasukSaldo.toFixed(2)
+          ),
+
+          persentaseCapaianBelumSaldo: Number(
+            itjenCapaianBelumSaldo.toFixed(2)
+          ),
+
+          persentaseCapaianKeseluruhan: Number(
+            itjenCapaianKeseluruhan.toFixed(2)
+          ),
           laporanKeuangan: Number(itjen.laporan_keuangan) || 0,
           bukanKeuangan: Number(itjen.bukan_keuangan) || 0,
           tindakPemeriksaan: Number(itjen.tindak_pemeriksaan) || 0,

@@ -25,6 +25,9 @@ type Summary = {
     belumTl: number;
     sudahTl: number;
     sudahTuntas: number;
+    persentaseCapaianMasukSaldo: number;
+    persentaseCapaianBelumSaldo: number;
+    persentaseCapaianKeseluruhan: number;
   };
 
   itjen: {
@@ -38,6 +41,9 @@ type Summary = {
     laporanKeuangan: number;
     bukanKeuangan: number;
     tindakPemeriksaan: number;
+    persentaseCapaianMasukSaldo: number;
+    persentaseCapaianBelumSaldo: number;
+    persentaseCapaianKeseluruhan: number;
   };
 };
 
@@ -147,6 +153,21 @@ export default function DashboardPage() {
   const [selectedTriwulan, setSelectedTriwulan] = useState<
     1 | 2 | 3 | 4 | null
   >(null);
+
+  // Triwulan yang dipilih untuk melihat daftar rekomendasi.
+  const [selectedQuarterFilter, setSelectedQuarterFilter] = useState<
+    1 | 2 | 3 | 4 | null
+  >(null);
+  const quarterRecommendationsRef = useRef<HTMLElement | null>(null);
+  const [quarterRecommendations, setQuarterRecommendations] = useState<
+    Recommendation[]
+  >([]);
+
+  const [loadingQuarterRecommendations, setLoadingQuarterRecommendations] =
+    useState(false);
+
+  const [quarterRecommendationError, setQuarterRecommendationError] =
+    useState("");
 
   const [rumusTriwulan, setRumusTriwulan] = useState("");
 
@@ -292,6 +313,14 @@ export default function DashboardPage() {
 
     return () => clearInterval(interval);
   }, [selectedYear, loadDashboard, yearReady]);
+  useEffect(() => {
+    if (selectedQuarterFilter === null) return;
+
+    quarterRecommendationsRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  }, [selectedQuarterFilter]);
   async function saveRumus(type: "CAPAIAN" | "SALDO" | "INDEKS") {
     const formula =
       type === "CAPAIAN"
@@ -557,6 +586,49 @@ export default function DashboardPage() {
       setCancellingQuarter(null);
     }
   }
+  async function toggleQuarterRecommendations(quarter: 1 | 2 | 3 | 4) {
+    // Jika tombol triwulan yang sama diklik kembali, tutup daftar.
+    if (selectedQuarterFilter === quarter) {
+      setSelectedQuarterFilter(null);
+      setQuarterRecommendations([]);
+      setQuarterRecommendationError("");
+      return;
+    }
+
+    setSelectedQuarterFilter(quarter);
+    setLoadingQuarterRecommendations(true);
+    setQuarterRecommendationError("");
+    setQuarterRecommendations([]);
+
+    try {
+      const response = await fetch(
+        `/api/recommendations?year=${selectedYear}&triwulan=${quarter}`,
+        {
+          cache: "no-store",
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result?.ok) {
+        throw new Error(
+          result?.message || "Gagal mengambil rekomendasi triwulan."
+        );
+      }
+
+      setQuarterRecommendations(Array.isArray(result.data) ? result.data : []);
+    } catch (error) {
+      console.error("ERROR REKOMENDASI TRIWULAN:", error);
+
+      setQuarterRecommendationError(
+        error instanceof Error
+          ? error.message
+          : "Gagal mengambil data rekomendasi."
+      );
+    } finally {
+      setLoadingQuarterRecommendations(false);
+    }
+  }
   const safeNumber = (value: unknown): number => {
     const number = Number(value);
 
@@ -683,6 +755,8 @@ export default function DashboardPage() {
       (item) => item.nomor === 4 && item.is_finalized
     ) ?? false;
   const dashboardRecommendations = recommendations;
+  // Daftar rekomendasi sesuai triwulan aktif yang dipilih.
+
   /*
   ============================================================
   BPK
@@ -719,6 +793,17 @@ export default function DashboardPage() {
   };
 
   const persentaseSaldo = safeNumber(summary?.bpk?.persentaseSaldo);
+  const bpkCapaianMasukSaldo = safeNumber(
+    summary?.bpk?.persentaseCapaianMasukSaldo
+  );
+
+  const bpkCapaianBelumSaldo = safeNumber(
+    summary?.bpk?.persentaseCapaianBelumSaldo
+  );
+
+  const bpkCapaianKeseluruhan = safeNumber(
+    summary?.bpk?.persentaseCapaianKeseluruhan
+  );
 
   const persentaseBelumSaldo = safePercentage(
     bpkData.belumSaldo,
@@ -764,6 +849,18 @@ export default function DashboardPage() {
     itjenSaldoData.belumSaldo,
     itjenRecommendationsBySource.length
   );
+  const itjenCapaianMasukSaldo = safeNumber(
+    summary?.itjen?.persentaseCapaianMasukSaldo
+  );
+
+  const itjenCapaianBelumSaldo = safeNumber(
+    summary?.itjen?.persentaseCapaianBelumSaldo
+  );
+
+  const itjenCapaianKeseluruhan = safeNumber(
+    summary?.itjen?.persentaseCapaianKeseluruhan
+  );
+
   /*
   ============================================================
   ITJEN
@@ -1531,15 +1628,179 @@ export default function DashboardPage() {
                   >
                     Atur Rumus
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => void toggleQuarterRecommendations(quarter)}
+                    className={`mt-2 w-full rounded-lg border px-3 py-2.5 text-xs font-bold transition ${
+                      selectedQuarterFilter === quarter
+                        ? "border-blue-600 bg-blue-600 text-white"
+                        : "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                    }`}
+                  >
+                    {selectedQuarterFilter === quarter
+                      ? "Sembunyikan Rekomendasi"
+                      : "Lihat Rekomendasi"}
+                  </button>
                 </div>
               </div>
             );
           })}
         </div>
+        {/* DAFTAR REKOMENDASI BERDASARKAN TRIWULAN */}
+        {selectedQuarterFilter !== null && (
+          <section
+            ref={quarterRecommendationsRef}
+            className="mt-5 scroll-mt-6 overflow-hidden rounded-2xl border border-blue-200 bg-white shadow-xl"
+          >
+            {/* HEADER */}
+            <div className="flex flex-col justify-between gap-3 border-b border-slate-200 bg-gradient-to-r from-[#071426] to-[#17365D] p-5 sm:flex-row sm:items-center">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#F0C85A]">
+                  Daftar Rekomendasi
+                </p>
+
+                <h2 className="mt-1 text-lg font-bold text-white">
+                  Rekomendasi Triwulan {selectedQuarterFilter}
+                </h2>
+
+                <p className="mt-1 text-xs text-white/70">
+                  Daftar rekomendasi berdasarkan posisi triwulan aktif.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <span className="rounded-lg bg-white/10 px-3 py-2 text-sm font-bold text-white">
+                  {quarterRecommendations.length} Rekomendasi
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedQuarterFilter(null)}
+                  className="rounded-lg border border-white/20 px-3 py-2 text-sm font-semibold text-white transition hover:bg-white/10"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+
+            {/* ISI DAFTAR */}
+
+            <div className="p-5">
+              {loadingQuarterRecommendations ? (
+                <div className="py-10 text-center text-sm text-slate-500">
+                  Memuat rekomendasi Triwulan {selectedQuarterFilter}...
+                </div>
+              ) : quarterRecommendationError ? (
+                <div className="rounded-xl border border-red-200 bg-red-50 p-5 text-center text-sm text-red-700">
+                  {quarterRecommendationError}
+                </div>
+              ) : quarterRecommendations.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 p-10 text-center">
+                  <p className="font-semibold text-slate-700">
+                    Belum ada rekomendasi pada Triwulan {selectedQuarterFilter}.
+                  </p>
+
+                  <p className="mt-1 text-xs text-slate-400">
+                    Rekomendasi pada triwulan ini akan muncul di sini.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {quarterRecommendations.map((item, index) => {
+                    const uraian =
+                      item.recommendation?.trim() ||
+                      item.rencana_aksi?.trim() ||
+                      item.description?.trim() ||
+                      item.judul?.trim() ||
+                      item.temuan?.trim() ||
+                      "Uraian rekomendasi belum tersedia.";
+
+                    const saldoStatus = (item.saldo_status ?? "")
+                      .trim()
+                      .toUpperCase();
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="rounded-xl border border-slate-200 bg-white p-4 transition hover:border-blue-200 hover:bg-blue-50/30"
+                      >
+                        <div className="flex flex-col justify-between gap-3 md:flex-row md:items-start">
+                          <div className="min-w-0 flex-1">
+                            <div className="mb-2 flex flex-wrap items-center gap-2">
+                              <span className="rounded-lg bg-[#071426] px-3 py-1 text-xs font-bold text-white">
+                                #{item.recommendation_number ?? index + 1}
+                              </span>
+
+                              <span
+                                className={`rounded-lg px-3 py-1 text-xs font-bold ${
+                                  item.source === "BPK"
+                                    ? "bg-blue-50 text-blue-700"
+                                    : "bg-amber-50 text-amber-700"
+                                }`}
+                              >
+                                {item.source}
+                              </span>
+
+                              <span className="text-xs text-slate-500">
+                                {item.category || "-"}
+                              </span>
+                            </div>
+
+                            <h3 className="font-bold text-[#071426]">
+                              LHA / LHP: {item.lha_number || "-"}
+                            </h3>
+
+                            <p className="mt-1 text-xs text-slate-400">
+                              Tanggal: {formatDate(item.lha_date)}
+                            </p>
+
+                            <div className="mt-3 rounded-lg bg-slate-50 p-3">
+                              <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                Uraian Rekomendasi
+                              </p>
+
+                              <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">
+                                {uraian}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 flex-wrap gap-2 md:flex-col">
+                            <span
+                              className={`rounded-lg border px-3 py-2 text-center text-xs font-semibold ${getStatusStyle(
+                                item.follow_up_status
+                              )}`}
+                            >
+                              {getStatusLabel(item.follow_up_status)}
+                            </span>
+
+                            <span
+                              className={`rounded-lg border px-3 py-2 text-center text-xs font-semibold ${getSaldoStatusStyle(
+                                item.saldo_status
+                              )}`}
+                            >
+                              {saldoStatus === "MASUK_SALDO"
+                                ? "Masuk Saldo"
+                                : saldoStatus === "BELUM_SALDO"
+                                ? "Belum Saldo"
+                                : saldoStatus === "TIDAK_RELEVAN"
+                                ? "Tidak Relevan"
+                                : "-"}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
 
         {/* BPK */}
-        <section className="mb-6">
-          <div className="mb-4">
+        <section className="mb-8 mt-12">
+          <div className="mb-5">
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#F0C85A]">
               BPK Monitoring
             </p>
@@ -1549,110 +1810,109 @@ export default function DashboardPage() {
             </h2>
           </div>
 
-          <div className="grid gap-6 xl:grid-cols-[0.8fr_1.2fr]">
-            {/* SALDO BPK */}
-            <div className="relative flex h-full min-h-[390px] flex-col overflow-hidden rounded-2xl border border-emerald-100 bg-gradient-to-br from-white via-white to-emerald-50 p-6 shadow-xl transition duration-300 hover:shadow-2xl">
-              {/* AKSEN DEKORATIF */}
-              <div className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-emerald-400/10 blur-3xl" />
-
-              {/* HEADER */}
-              <div className="relative z-10 flex items-start justify-between gap-3">
-                <div>
-                  <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
-
-                    <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-emerald-700">
-                      BPK Monitoring
-                    </span>
-                  </div>
-
-                  <h3 className="text-lg font-bold tracking-tight text-[#071426]">
-                    Persentase Saldo
-                  </h3>
-
-                  <p className="mt-1 text-sm leading-5 text-slate-500">
-                    Status saldo rekomendasi BPK.
-                  </p>
+          <div className="grid items-start gap-6 xl:grid-cols-[0.8fr_1.2fr]">
+            {/* RINGKASAN SALDO BPK */}
+            {/* PANEL CAPAIAN BPK */}
+            <div className="self-start rounded-2xl border border-emerald-100 bg-gradient-to-br from-white via-white to-emerald-50 p-5 shadow-xl">
+              <div className="mb-6">
+                <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                    BPK Monitoring
+                  </span>
                 </div>
 
-                <div className="rounded-xl border border-emerald-100 bg-white/90 p-3 shadow-sm">
-                  <span className="text-lg font-bold text-emerald-600">%</span>
-                </div>
-              </div>
+                <h3 className="text-lg font-bold text-[#071426]">
+                  Capaian Tindak Lanjut
+                </h3>
 
-              {/* LINGKARAN PERSENTASE */}
-              <div className="relative z-10 flex flex-1 flex-col items-center justify-center py-6">
-                <div
-                  className="relative flex h-48 w-48 items-center justify-center rounded-full p-[10px] shadow-lg shadow-emerald-900/10"
-                  style={{
-                    background: `conic-gradient(
-          #16A34A 0% ${persentaseSaldo}%,
-          #E2E8F0 ${persentaseSaldo}% 100%
-        )`,
-                  }}
-                >
-                  {/* LINGKARAN BAGIAN DALAM */}
-                  <div className="flex h-full w-full flex-col items-center justify-center rounded-full border border-emerald-100 bg-white shadow-inner">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
-                      Pencapaian Saldo
-                    </span>
-
-                    <p className="mt-1 text-4xl font-extrabold tracking-tight text-emerald-600">
-                      {persentaseSaldo.toLocaleString("id-ID", {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                      %
-                    </p>
-
-                    <div className="mt-2 rounded-full bg-emerald-50 px-3 py-1">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                        Masuk Saldo
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <p className="mt-4 text-xs text-slate-500">
-                  Persentase rekomendasi BPK yang masuk saldo
+                <p className="mt-1 text-xs text-slate-500">
+                  Persentase capaian berdasarkan status saldo rekomendasi BPK.
                 </p>
               </div>
 
-              {/* RINGKASAN JUMLAH SALDO */}
-              <div className="relative z-10 grid grid-cols-2 gap-3">
-                <div className="rounded-xl border border-emerald-100 bg-white/90 p-4 shadow-sm">
-                  <div className="flex items-center gap-2">
-                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+              {/* TIGA LINGKARAN DALAM SATU PANEL */}
+              <div className="grid grid-cols-3 gap-1">
+                {[
+                  {
+                    label: "Masuk Saldo",
+                    value: bpkCapaianMasukSaldo,
+                    color: "#059669",
+                  },
+                  {
+                    label: "Belum Saldo",
+                    value: bpkCapaianBelumSaldo,
+                    color: "#EA580C",
+                  },
+                  {
+                    label: "Keseluruhan",
+                    value: bpkCapaianKeseluruhan,
+                    color: "#CA8A04",
+                  },
+                ].map((item) => {
+                  const progress = Math.min(100, Math.max(0, item.value));
 
-                    <p className="text-xs font-semibold text-slate-500">
-                      Masuk Saldo
-                    </p>
-                  </div>
+                  return (
+                    <div
+                      key={item.label}
+                      className="flex min-w-0 flex-col items-center"
+                    >
+                      <p className="mb-3 flex min-h-[32px] items-center text-center text-[9px] font-bold leading-4 text-slate-500">
+                        {item.label}
+                      </p>
 
-                  <p className="mt-2 text-2xl font-extrabold text-emerald-600">
-                    {bpkData.masukSaldo}
+                      <div
+                        className="flex h-[100px] w-[100px] max-w-full items-center justify-center rounded-full p-[7px] shadow-md"
+                        style={{
+                          background: `conic-gradient(${item.color} 0% ${progress}%, #E2E8F0 ${progress}% 100%)`,
+                        }}
+                      >
+                        <div className="flex h-full w-full flex-col items-center justify-center rounded-full bg-white shadow-inner">
+                          <span className="text-[8px] font-bold uppercase tracking-wider text-slate-400">
+                            CAPAIAN
+                          </span>
+
+                          <p
+                            className="mt-1 text-sm font-extrabold"
+                            style={{ color: item.color }}
+                          >
+                            {loading
+                              ? "—"
+                              : `${item.value.toLocaleString("id-ID", {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}%`}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* JUMLAH SALDO */}
+              <div className="mt-7 grid grid-cols-2 gap-3">
+                <div className="rounded-xl border border-emerald-100 bg-white p-4 shadow-sm">
+                  <p className="text-xs font-semibold text-slate-500">
+                    Masuk Saldo
                   </p>
-
-                  <p className="mt-1 text-[10px] text-slate-400">
-                    Rekomendasi masuk saldo
+                  <p className="mt-2 text-2xl font-extrabold text-emerald-600">
+                    {loading ? "—" : bpkData.masukSaldo}
+                  </p>
+                  <p className="mt-1 text-[9px] text-slate-400">
+                    Total rekomendasi
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 bg-white/90 p-4 shadow-sm">
-                  <div className="flex items-center gap-2">
-                    <span className="h-2.5 w-2.5 rounded-full bg-slate-400" />
-
-                    <p className="text-xs font-semibold text-slate-500">
-                      Belum Saldo
-                    </p>
-                  </div>
-
-                  <p className="mt-2 text-2xl font-extrabold text-slate-700">
-                    {bpkData.belumSaldo}
+                <div className="rounded-xl border border-orange-100 bg-white p-4 shadow-sm">
+                  <p className="text-xs font-semibold text-slate-500">
+                    Belum Saldo
                   </p>
-
-                  <p className="mt-1 text-[10px] text-slate-400">
-                    Rekomendasi belum masuk saldo
+                  <p className="mt-2 text-2xl font-extrabold text-orange-600">
+                    {loading ? "—" : bpkData.belumSaldo}
+                  </p>
+                  <p className="mt-1 text-[9px] text-slate-400">
+                    Total rekomendasi
                   </p>
                 </div>
               </div>
@@ -1713,7 +1973,7 @@ export default function DashboardPage() {
 
                 <div className="h-3 overflow-hidden rounded-full bg-slate-100 p-[2px]">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#071426] to-slate-500 transition-all duration-700"
+                    className="h-full rounded-full bg-gradient-to-r from-emerald-700 via-emerald-500 to-teal-400 shadow-sm transition-all duration-700"
                     style={{
                       width: `${
                         loading
@@ -1749,7 +2009,7 @@ export default function DashboardPage() {
 
                 <div className="h-3 overflow-hidden rounded-full bg-slate-100 p-[2px]">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#B88912] to-[#F0C85A] transition-all duration-700"
+                    className="h-full rounded-full bg-gradient-to-r from-orange-600 via-orange-500 to-amber-400 shadow-sm transition-all duration-700"
                     style={{
                       width: `${
                         loading
@@ -1772,21 +2032,24 @@ export default function DashboardPage() {
                       label: "Belum TL",
                       count: bpkData.belumTl,
                       percent: persentaseBpkBelumTl,
-                      color: "bg-rose-500",
-                      text: "text-rose-700",
+                      color:
+                        "bg-gradient-to-r from-orange-600 via-orange-500 to-amber-400",
+                      text: "text-orange-700",
                     },
                     {
                       label: "Sudah TL",
                       count: bpkData.sudahTl,
                       percent: persentaseBpkSudahTl,
-                      color: "bg-amber-500",
+                      color:
+                        "bg-gradient-to-r from-amber-600 via-yellow-500 to-yellow-300",
                       text: "text-amber-700",
                     },
                     {
                       label: "Sudah Tuntas",
                       count: bpkData.sudahTuntas,
                       percent: persentaseBpkSudahTuntas,
-                      color: "bg-emerald-500",
+                      color:
+                        "bg-gradient-to-r from-emerald-700 via-emerald-500 to-teal-400",
                       text: "text-emerald-700",
                     },
                   ].map((item) => (
@@ -1804,9 +2067,9 @@ export default function DashboardPage() {
                         </span>
                       </div>
 
-                      <div className="h-2.5 overflow-hidden rounded-full bg-slate-100">
+                      <div className="h-3 overflow-hidden rounded-full bg-slate-200/70 p-[2px]">
                         <div
-                          className={`h-full rounded-full ${item.color} transition-all duration-700`}
+                          className={`h-full rounded-full ${item.color} shadow-sm transition-all duration-700`}
                           style={{
                             width: `${loading ? 0 : item.percent}%`,
                           }}
@@ -1871,112 +2134,102 @@ export default function DashboardPage() {
           </div>
 
           <div className="grid gap-6 xl:grid-cols-[0.8fr_1.2fr]">
-            {/* KARTU PERSENTASE SALDO ITJEN */}
-            <div className="relative flex min-h-[390px] flex-col overflow-hidden rounded-2xl border border-sky-200/70 bg-gradient-to-br from-white via-white to-sky-50 p-6 shadow-xl transition duration-300 hover:shadow-2xl">
-              <div className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-sky-400/15 blur-3xl" />
+            {/* PANEL CAPAIAN ITJEN */}
+            <div className="relative self-start overflow-hidden rounded-2xl border border-sky-100 bg-gradient-to-br from-white via-white to-sky-50 p-5 shadow-xl">
+              <div className="mb-6">
+                <span className="rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-sky-700">
+                  ITJEN Monitoring
+                </span>
 
-              {/* HEADER */}
-              <div className="relative z-10 flex items-start justify-between gap-3">
-                <div>
-                  <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-sky-200 bg-sky-50 px-3 py-1">
-                    <span className="h-2 w-2 rounded-full bg-sky-500" />
+                <h3 className="mt-4 text-lg font-bold text-[#071426]">
+                  Capaian Tindak Lanjut
+                </h3>
 
-                    <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-sky-700">
-                      Itjen Monitoring
-                    </span>
-                  </div>
-
-                  <h3 className="text-lg font-bold tracking-tight text-[#071426]">
-                    Persentase Saldo
-                  </h3>
-
-                  <p className="mt-1 text-sm leading-5 text-slate-500">
-                    Status saldo seluruh rekomendasi Itjen.
-                  </p>
-                </div>
-
-                <div className="rounded-xl border border-sky-100 bg-white/90 p-3 shadow-sm">
-                  <span className="text-lg font-bold text-sky-600">%</span>
-                </div>
-              </div>
-
-              {/* LINGKARAN PERSENTASE */}
-              <div className="relative z-10 flex flex-1 flex-col items-center justify-center py-6">
-                <div
-                  className="relative flex h-48 w-48 items-center justify-center rounded-full p-[10px] shadow-lg shadow-sky-900/10"
-                  style={{
-                    background: `conic-gradient(
-                      #0284C7 0% ${persentaseSaldoItjen}%,
-                      #E2E8F0 ${persentaseSaldoItjen}% 100%
-                    )`,
-                  }}
-                >
-                  <div className="flex h-full w-full flex-col items-center justify-center rounded-full border border-sky-100 bg-white shadow-inner">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
-                      Pencapaian Saldo
-                    </span>
-
-                    <p className="mt-1 text-4xl font-extrabold tracking-tight text-sky-600">
-                      {loading
-                        ? "—"
-                        : `${persentaseSaldoItjen.toLocaleString("id-ID", {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          })}%`}
-                    </p>
-
-                    <div className="mt-2 rounded-full bg-sky-50 px-3 py-1">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700">
-                        Masuk Saldo
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <p className="mt-4 text-center text-xs text-slate-500">
-                  Persentase rekomendasi Itjen yang masuk saldo
+                <p className="mt-1 text-xs text-slate-500">
+                  Persentase capaian rekomendasi ITJEN berdasarkan status saldo.
                 </p>
               </div>
 
-              {/* JUMLAH SALDO ITJEN */}
-              <div className="relative z-10 grid grid-cols-2 gap-3">
-                <div className="rounded-xl border border-sky-100 bg-white/90 p-4 shadow-sm">
-                  <div className="flex items-center gap-2">
-                    <span className="h-2.5 w-2.5 rounded-full bg-sky-500" />
+              <div className="grid grid-cols-3 gap-1">
+                {[
+                  {
+                    label: "Masuk Saldo",
+                    value: itjenCapaianMasukSaldo,
+                    color: "#0284C7",
+                  },
+                  {
+                    label: "Belum Saldo",
+                    value: itjenCapaianBelumSaldo,
+                    color: "#EA580C",
+                  },
+                  {
+                    label: "Keseluruhan",
+                    value: itjenCapaianKeseluruhan,
+                    color: "#CA8A04",
+                  },
+                ].map((item) => {
+                  const progress = Math.min(100, Math.max(0, item.value));
 
-                    <p className="text-xs font-semibold text-slate-500">
-                      Masuk Saldo
-                    </p>
-                  </div>
+                  return (
+                    <div
+                      key={item.label}
+                      className="flex min-w-0 flex-col items-center"
+                    >
+                      <p className="mb-3 flex min-h-[32px] items-center text-center text-[9px] font-bold leading-4 text-slate-500">
+                        {item.label}
+                      </p>
 
-                  <p className="mt-2 text-2xl font-extrabold text-sky-600">
-                    {loading
-                      ? "—"
-                      : itjenSaldoData.masukSaldo.toLocaleString("id-ID")}
+                      <div
+                        className="flex h-[100px] w-[100px] max-w-full items-center justify-center rounded-full p-[7px] shadow-md"
+                        style={{
+                          background: `conic-gradient(${item.color} 0% ${progress}%, #E2E8F0 ${progress}% 100%)`,
+                        }}
+                      >
+                        <div className="flex h-full w-full flex-col items-center justify-center rounded-full bg-white shadow-inner">
+                          <span className="text-[8px] font-bold uppercase tracking-wider text-slate-400">
+                            CAPAIAN
+                          </span>
+
+                          <p
+                            className="mt-1 text-sm font-extrabold"
+                            style={{ color: item.color }}
+                          >
+                            {loading
+                              ? "—"
+                              : `${item.value.toLocaleString("id-ID", {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}%`}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="mt-7 grid grid-cols-2 gap-3">
+                <div className="rounded-xl border border-sky-100 bg-white p-4 shadow-sm">
+                  <p className="text-xs font-semibold text-slate-500">
+                    Masuk Saldo
                   </p>
-
-                  <p className="mt-1 text-[10px] text-slate-400">
-                    Rekomendasi masuk saldo
+                  <p className="mt-2 text-2xl font-extrabold text-sky-600">
+                    {loading ? "—" : itjenSaldoData.masukSaldo}
+                  </p>
+                  <p className="mt-1 text-[9px] text-slate-400">
+                    Total rekomendasi
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-orange-100 bg-white/90 p-4 shadow-sm">
-                  <div className="flex items-center gap-2">
-                    <span className="h-2.5 w-2.5 rounded-full bg-orange-500" />
-
-                    <p className="text-xs font-semibold text-slate-500">
-                      Belum Saldo
-                    </p>
-                  </div>
-
-                  <p className="mt-2 text-2xl font-extrabold text-orange-600">
-                    {loading
-                      ? "—"
-                      : itjenSaldoData.belumSaldo.toLocaleString("id-ID")}
+                <div className="rounded-xl border border-orange-100 bg-white p-4 shadow-sm">
+                  <p className="text-xs font-semibold text-slate-500">
+                    Belum Saldo
                   </p>
-
-                  <p className="mt-1 text-[10px] text-slate-400">
-                    Belum masuk saldo
+                  <p className="mt-2 text-2xl font-extrabold text-orange-600">
+                    {loading ? "—" : itjenSaldoData.belumSaldo}
+                  </p>
+                  <p className="mt-1 text-[9px] text-slate-400">
+                    Total rekomendasi
                   </p>
                 </div>
               </div>
@@ -2022,21 +2275,24 @@ export default function DashboardPage() {
                     label: "Belum TL",
                     count: itjenData.belumTl,
                     percent: persentaseBelumTl,
-                    color: "bg-rose-500",
-                    text: "text-rose-700",
+                    color:
+                      "bg-gradient-to-r from-orange-600 via-orange-500 to-amber-400",
+                    text: "text-orange-700",
                   },
                   {
                     label: "Sudah TL",
                     count: itjenData.sudahTl,
                     percent: persentaseSudahTl,
-                    color: "bg-amber-500",
+                    color:
+                      "bg-gradient-to-r from-amber-600 via-yellow-500 to-yellow-300",
                     text: "text-amber-700",
                   },
                   {
                     label: "Sudah Tuntas",
                     count: itjenData.sudahTuntas,
                     percent: persentaseTuntas,
-                    color: "bg-emerald-500",
+                    color:
+                      "bg-gradient-to-r from-emerald-700 via-emerald-500 to-teal-400",
                     text: "text-emerald-700",
                   },
                 ].map((item) => (
@@ -2057,7 +2313,7 @@ export default function DashboardPage() {
                       </span>
                     </div>
 
-                    <div className="h-3 overflow-hidden rounded-full bg-slate-100 p-[2px]">
+                    <div className="h-3 overflow-hidden rounded-full bg-slate-200/70 p-[2px] shadow-inner">
                       <div
                         className={`h-full rounded-full ${item.color} transition-all duration-700`}
                         style={{

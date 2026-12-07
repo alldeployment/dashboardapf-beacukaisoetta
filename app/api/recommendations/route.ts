@@ -1976,9 +1976,10 @@ export async function PATCH(request: NextRequest) {
           tahun_periode
         )
         DO UPDATE SET
-          triwulan = EXCLUDED.triwulan,
-          triwulan_aktif = EXCLUDED.triwulan_aktif,
-          updated_at = CURRENT_TIMESTAMP
+  -- TW asal tetap dipertahankan.
+  -- Hanya TW aktif yang berpindah.
+  triwulan_aktif = EXCLUDED.triwulan_aktif,
+  updated_at = CURRENT_TIMESTAMP
         `,
         [source, category, lhaNumber, tahunPeriode, targetQuarter]
       );

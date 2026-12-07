@@ -30,6 +30,7 @@ type Recommendation = {
   triwulan?: number | null;
   folder_triwulan?: number | null;
   folder_triwulan_aktif?: number | null;
+  triwulan_tidak_ditentukan?: boolean;
 };
 type Summary = {
   total: number;
@@ -38,6 +39,9 @@ type Summary = {
   keuangan: number;
   bukanKeuangan: number;
   persentaseSaldo: number;
+  persentaseCapaianMasukSaldo: number;
+  persentaseCapaianBelumSaldo: number;
+  persentaseCapaianKeseluruhan: number;
 };
 
 export default function BpkPage() {
@@ -50,6 +54,9 @@ export default function BpkPage() {
     keuangan: 0,
     bukanKeuangan: 0,
     persentaseSaldo: 0,
+    persentaseCapaianMasukSaldo: 0,
+    persentaseCapaianBelumSaldo: 0,
+    persentaseCapaianKeseluruhan: 0,
   });
 
   const [loading, setLoading] = useState(true);
@@ -475,12 +482,12 @@ export default function BpkPage() {
                     Masuk Saldo
                   </p>
 
-                  <p className="mt-3 text-4xl font-bold text-green-600">
+                  <p className="mt-3 text-4xl font-bold text-emerald-700">
                     {summary.masukSaldo}
                   </p>
                 </div>
 
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-green-50 text-xl text-green-600">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-green-50 text-xl text-emerald-700">
                   ✓
                 </div>
               </div>
@@ -489,14 +496,14 @@ export default function BpkPage() {
                 <div className="mb-2 flex justify-between text-[11px]">
                   <span className="text-slate-400">Capaian</span>
 
-                  <span className="font-bold text-green-600">
+                  <span className="font-bold text-emerald-700">
                     {saldoPercentage}%
                   </span>
                 </div>
 
                 <div className="h-1.5 overflow-hidden rounded-full bg-green-100">
                   <div
-                    className="h-full rounded-full bg-green-500 transition-all duration-700"
+                    className="h-full rounded-full bg-emerald-500 transition-all duration-700"
                     style={{
                       width: `${saldoPercentage}%`,
                     }}
@@ -536,9 +543,9 @@ export default function BpkPage() {
                   </span>
                 </div>
 
-                <div className="h-1.5 overflow-hidden rounded-full bg-amber-100">
+                <div className="h-3 overflow-hidden rounded-full bg-slate-200/70 p-[2px]">
                   <div
-                    className="h-full rounded-full bg-amber-500 transition-all duration-700"
+                    className="h-full rounded-full bg-gradient-to-r from-orange-600 via-orange-500 to-amber-400 shadow-sm transition-all duration-700"
                     style={{
                       width: `${belumSaldoPercentage}%`,
                     }}
@@ -581,7 +588,69 @@ export default function BpkPage() {
             </div>
           </div>
         </section>
+        {/* TAMBAHAN TIGA CAPAIAN BPK */}
+        <section className="mb-7">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {[
+              {
+                label: "Capaian Masuk Saldo",
+                value: summary.persentaseCapaianMasukSaldo,
+                color: "text-green-700",
+                bar: "bg-gradient-to-r from-emerald-700 via-emerald-500 to-teal-400",
+                border: "border-green-100",
+              },
+              {
+                label: "Capaian Belum Masuk Saldo",
+                value: summary.persentaseCapaianBelumSaldo,
+                color: "text-orange-700",
+                bar: "bg-gradient-to-r from-orange-600 via-orange-500 to-amber-400",
+                border: "border-amber-100",
+              },
+              {
+                label: "Capaian Keseluruhan",
+                value: summary.persentaseCapaianKeseluruhan,
+                color: "text-[#9B7518]",
+                bar: "bg-gradient-to-r from-amber-600 via-yellow-500 to-yellow-300",
+                border: "border-[#D4A72C]/30",
+              },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className={`rounded-2xl border ${item.border} bg-white p-5 shadow-sm`}
+              >
+                <p className="text-xs font-semibold text-slate-500">
+                  {item.label}
+                </p>
 
+                <p className={`mt-3 text-3xl font-extrabold ${item.color}`}>
+                  {loading
+                    ? "—"
+                    : `${Number(item.value || 0).toLocaleString("id-ID", {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}%`}
+                </p>
+
+                <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className={`h-full rounded-full ${item.bar} transition-all duration-700`}
+                    style={{
+                      width: `${
+                        loading
+                          ? 0
+                          : Math.min(100, Math.max(0, Number(item.value || 0)))
+                      }%`,
+                    }}
+                  />
+                </div>
+
+                <p className="mt-2 text-[10px] text-slate-400">
+                  Bobot TL 0% · 70% · 100%
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
         {/* MAIN ANALYTICS */}
         <section className="mb-7 grid gap-6 xl:grid-cols-[1.35fr_0.65fr]">
           {/* SALDO ANALYTICS */}
@@ -589,7 +658,7 @@ export default function BpkPage() {
             <div className="mb-7 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-green-500" />
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
 
                   <h2 className="font-bold text-[#071426]">
                     Analisis Status Saldo
@@ -613,18 +682,18 @@ export default function BpkPage() {
                   className="absolute inset-0 rounded-full transition-all duration-700"
                   style={{
                     background: `conic-gradient(
-                      #16A34A 0% ${saldoPercentage}%,
-                      #F59E0B ${saldoPercentage}% 100%
+                      #059669 0% ${saldoPercentage}%,
+                      #F97316 ${saldoPercentage}% 100%
                     )`,
                   }}
                 />
 
                 <div className="relative flex h-40 w-40 flex-col items-center justify-center rounded-full bg-white shadow-inner">
-                  <span className="text-4xl font-bold text-[#071426]">
-                    {saldoPercentage}%
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Status
                   </span>
 
-                  <span className="mt-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <span className="mt-1 text-lg font-extrabold text-[#071426]">
                     Saldo
                   </span>
 
@@ -639,21 +708,21 @@ export default function BpkPage() {
                 <div className="rounded-2xl border border-green-100 bg-green-50/50 p-5">
                   <div className="mb-3 flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <span className="h-3 w-3 rounded-full bg-green-500" />
+                      <span className="h-3 w-3 rounded-full bg-emerald-500" />
 
                       <span className="text-sm font-bold text-slate-700">
                         Masuk Saldo
                       </span>
                     </div>
 
-                    <span className="text-xl font-bold text-green-600">
+                    <span className="text-xl font-bold text-emerald-700">
                       {summary.masukSaldo}
                     </span>
                   </div>
 
-                  <div className="h-2 overflow-hidden rounded-full bg-green-100">
+                  <div className="h-3 overflow-hidden rounded-full bg-slate-200/70 p-[2px]">
                     <div
-                      className="h-full rounded-full bg-green-500 transition-all duration-700"
+                      className="h-full rounded-full bg-gradient-to-r from-emerald-700 via-emerald-500 to-teal-400 shadow-sm transition-all duration-700"
                       style={{
                         width: `${saldoPercentage}%`,
                       }}
@@ -1008,14 +1077,30 @@ export default function BpkPage() {
                         </span>
                       </td>
                       <td className="px-6 py-5 text-center">
-                        <span className="inline-flex rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">
+                        <span className="inline-flex whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">
                           {(() => {
-                            const quarter =
-                              item.triwulan ??
-                              item.folder_triwulan_aktif ??
-                              item.folder_triwulan;
+                            if (item.triwulan_tidak_ditentukan === true) {
+                              return "Belum Ditentukan";
+                            }
 
-                            return quarter
+                            const quarterAsal = item.folder_triwulan ?? null;
+
+                            const quarterAktif =
+                              item.folder_triwulan_aktif ??
+                              item.triwulan ??
+                              null;
+
+                            if (
+                              quarterAsal !== null &&
+                              quarterAktif !== null &&
+                              Number(quarterAsal) !== Number(quarterAktif)
+                            ) {
+                              return `TW ${quarterAsal} → TW ${quarterAktif}`;
+                            }
+
+                            const quarter = quarterAktif ?? quarterAsal;
+
+                            return quarter !== null
                               ? `TW ${quarter}`
                               : "Belum Ditentukan";
                           })()}

@@ -70,7 +70,11 @@ type LhpFolder = {
   lha_date: string;
   items: Recommendation[];
   capaian: number;
+
+  // Posisi triwulan awal dan posisi aktif dipisahkan.
   triwulan?: number | null;
+  triwulan_asal?: number | null;
+  triwulan_aktif?: number | null;
 };
 type DocumentFile = {
   id: number;
@@ -147,6 +151,13 @@ function formatDate(date: string) {
 
 function formatPercent(value: number) {
   return `${Math.round(Number(value) || 0)}%`;
+}
+function getActiveQuarter(item: Recommendation): number | null {
+  const quarter =
+    item.triwulan ?? item.folder_triwulan_aktif ?? item.folder_triwulan;
+
+  const value = Number(quarter);
+  return [1, 2, 3, 4].includes(value) ? value : null;
 }
 
 function normalizeStatus(status: string) {
@@ -258,6 +269,7 @@ export default function RekomendasiPage() {
   const [category, setCategory] = useState("ALL");
   const [status, setStatus] = useState("ALL");
   const [saldo, setSaldo] = useState("ALL");
+  const [selectedQuarter, setSelectedQuarter] = useState<number | null>(null);
 
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Recommendation | null>(null);
@@ -581,16 +593,19 @@ export default function RekomendasiPage() {
       const matchesStatus = status === "ALL" || normalizedItemStatus === status;
 
       const matchesSaldo = saldo === "ALL" || item.saldo_status === saldo;
+      const matchesQuarter =
+        selectedQuarter === null || getActiveQuarter(item) === selectedQuarter;
 
       return (
         matchesSearch &&
         matchesSource &&
         matchesCategory &&
         matchesStatus &&
-        matchesSaldo
+        matchesSaldo &&
+        matchesQuarter
       );
     });
-  }, [data, search, source, category, status, saldo]);
+  }, [data, search, source, category, status, saldo, selectedQuarter]);
 
   /*
    * GROUPING LHP/LHA
@@ -620,13 +635,19 @@ export default function RekomendasiPage() {
           (a.recommendation_number || 0) - (b.recommendation_number || 0)
       );
 
-      const totalCapaian = sortedItems.reduce(
+      // Hanya rekomendasi MASUK_SALDO yang dihitung dalam capaian folder.
+      const saldoItems = sortedItems.filter(
+        (item) =>
+          (item.saldo_status ?? "").trim().toUpperCase() === "MASUK_SALDO"
+      );
+
+      const totalCapaian = saldoItems.reduce(
         (total, item) => total + (Number(item.capaian) || 0),
         0
       );
 
       const folderCapaian =
-        sortedItems.length > 0 ? totalCapaian / sortedItems.length : 0;
+        saldoItems.length > 0 ? totalCapaian / saldoItems.length : 0;
 
       const first = sortedItems[0];
 
@@ -637,10 +658,18 @@ export default function RekomendasiPage() {
         lha_date: first.lha_date,
         items: sortedItems,
         capaian: folderCapaian,
+        // Triwulan asal tidak berubah saat carry-forward otomatis.
+        triwulan_asal: first.folder_triwulan ?? null,
+
+        // Triwulan aktif mengikuti posisi folder saat ini.
+        triwulan_aktif: first.folder_triwulan_aktif ?? first.triwulan ?? null,
+
+        // Pertahankan field lama untuk kebutuhan komponen lainnya.
         triwulan:
-          first.folder_triwulan_aktif !== undefined
-            ? first.folder_triwulan_aktif
-            : first.folder_triwulan ?? null,
+          first.folder_triwulan_aktif ??
+          first.triwulan ??
+          first.folder_triwulan ??
+          null,
       };
     });
   }, [filteredData]);
@@ -669,14 +698,18 @@ export default function RekomendasiPage() {
    * CAPAIAN OTOMATIS SESUAI FILTER
    */
   const filteredAutomaticCapaian = useMemo(() => {
-    if (filteredData.length === 0) return 0;
+    const saldoItems = filteredData.filter(
+      (item) => (item.saldo_status ?? "").trim().toUpperCase() === "MASUK_SALDO"
+    );
 
-    const total = filteredData.reduce(
+    if (saldoItems.length === 0) return 0;
+
+    const total = saldoItems.reduce(
       (sum, item) => sum + (Number(item.capaian) || 0),
       0
     );
 
-    return total / filteredData.length;
+    return total / saldoItems.length;
   }, [filteredData]);
 
   /*
@@ -911,6 +944,7 @@ export default function RekomendasiPage() {
     setCategory("ALL");
     setStatus("ALL");
     setSaldo("ALL");
+    setSelectedQuarter(null);
   }
 
   const hasFilter =
@@ -919,6 +953,7 @@ export default function RekomendasiPage() {
     category !== "ALL" ||
     status !== "ALL" ||
     saldo !== "ALL";
+  selectedQuarter !== null;
 
   return (
     <main className="min-h-screen bg-slate-50 p-4 md:p-6">
@@ -1099,6 +1134,54 @@ export default function RekomendasiPage() {
           </div>
         </section>
 
+        {/* FILTER TRIWULAN */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="mb-3">
+            <h2 className="text-base font-bold text-slate-900">
+              Filter Triwulan
+            </h2>
+            <p className="text-xs text-slate-500">
+              Pilih triwulan untuk melihat rekomendasi yang berada pada posisi
+              aktif triwulan tersebut.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedQuarter(null)}
+              className={`rounded-xl px-5 py-2.5 text-sm font-bold transition ${
+                selectedQuarter === null
+                  ? "bg-slate-900 text-white"
+                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              Semua TW
+            </button>
+
+            {[1, 2, 3, 4].map((quarter) => (
+              <button
+                key={quarter}
+                type="button"
+                onClick={() => setSelectedQuarter(quarter)}
+                className={`rounded-xl px-5 py-2.5 text-sm font-bold transition ${
+                  selectedQuarter === quarter
+                    ? "bg-blue-600 text-white"
+                    : "border border-slate-200 bg-white text-slate-600 hover:bg-blue-50"
+                }`}
+              >
+                TW {quarter}
+              </button>
+            ))}
+          </div>
+
+          {selectedQuarter !== null && (
+            <div className="mt-4 rounded-xl bg-blue-50 p-3 text-sm text-blue-800">
+              Menampilkan {filteredData.length} rekomendasi pada TW{" "}
+              {selectedQuarter}.
+            </div>
+          )}
+        </section>
         {/* TABLE FOLDER */}
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-col gap-3 border-b border-slate-200 p-5 md:flex-row md:items-center md:justify-between">
@@ -1206,15 +1289,19 @@ export default function RekomendasiPage() {
                         </span>
                       </td>
                       <td className="px-5 py-4 text-center">
-                        {folder.triwulan ? (
-                          <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
-                            TW {folder.triwulan}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-slate-400">
-                            Belum ditentukan
-                          </span>
-                        )}
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
+                          {folder.triwulan_asal != null
+                            ? `TW ${folder.triwulan_asal}`
+                            : "Belum Ditentukan"}
+
+                          {folder.triwulan_aktif != null &&
+                            folder.triwulan_aktif !== folder.triwulan_asal && (
+                              <>
+                                <span className="text-amber-500">→</span>
+                                <span>TW {folder.triwulan_aktif}</span>
+                              </>
+                            )}
+                        </span>
                       </td>
 
                       <td className="px-5 py-4">
@@ -1366,8 +1453,8 @@ export default function RekomendasiPage() {
                     </div>
 
                     <div className="mt-1 text-xs text-blue-700">
-                      Dihitung otomatis dari rata-rata capaian seluruh
-                      rekomendasi di folder ini.
+                      Dihitung otomatis dari rata-rata capaian rekomendasi yang
+                      berstatus Masuk Saldo.
                     </div>
                   </div>
 
