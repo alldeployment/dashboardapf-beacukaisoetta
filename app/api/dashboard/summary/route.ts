@@ -79,7 +79,9 @@ export async function GET(request: Request) {
       WHERE qh.recommendation_id = r.id
         AND qh.tahun_periode = $1
         AND qh.is_active = TRUE
-      ORDER BY qh.triwulan DESC, qh.id DESC
+        ORDER BY
+        qh.updated_at DESC,
+        qh.id DESC
       LIMIT 1
     ) h ON TRUE
 
@@ -149,7 +151,9 @@ export async function GET(request: Request) {
       WHERE qh.recommendation_id = r.id
         AND qh.tahun_periode = $1
         AND qh.is_active = TRUE
-      ORDER BY qh.triwulan DESC, qh.id DESC
+        ORDER BY
+        qh.updated_at DESC,
+        qh.id DESC
       LIMIT 1
     ) h ON TRUE
     WHERE r.asal_recommendation_id IS NULL
@@ -281,7 +285,9 @@ export async function GET(request: Request) {
           WHERE qh.recommendation_id = r.id
             AND qh.tahun_periode = $1
             AND qh.is_active = TRUE
-          ORDER BY qh.triwulan DESC, qh.id DESC
+            ORDER BY
+            qh.updated_at DESC,
+            qh.id DESC
           LIMIT 1
         ) h ON TRUE
     

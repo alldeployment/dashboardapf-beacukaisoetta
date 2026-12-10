@@ -93,6 +93,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const pathname = usePathname();
   const [yearReady, setYearReady] = useState(false);
+
   const [capaianData, setCapaianData] = useState<{
     capaian_manual: number;
     capaian_otomatis: number;
@@ -100,14 +101,26 @@ export default function DashboardPage() {
     indeks_capaian_manual: number;
     indeks_capaian_otomatis: number;
     indeks_capaian_mode: "MANUAL" | "OTOMATIS";
+
     persentase_saldo?: number;
     triwulan?: TriwulanResult[];
+
+    // STATUS FINALISASI TAHUNAN
+    is_year_finalized?: boolean;
+    finalisasi_tahun?: {
+      tahun: number;
+      tahun_tujuan: number;
+      jumlah_rekomendasi_dibawa: number;
+      finalized_at: string;
+    } | null;
+
     rumus?: {
       rumus_capaian?: string;
       rumus_indeks?: string;
       rumus_persentase_saldo?: string;
     };
   } | null>(null);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedYear, setSelectedYear] = useState(2026);
@@ -143,6 +156,7 @@ export default function DashboardPage() {
 
   const [savingRumus, setSavingRumus] = useState(false);
   const [finalizingYear, setFinalizingYear] = useState(false);
+  const [cancellingYear, setCancellingYear] = useState(false);
   const [finalizingQuarter, setFinalizingQuarter] = useState<number | null>(
     null
   );
@@ -432,12 +446,16 @@ export default function DashboardPage() {
       setSavingRumus(false);
     }
   }
+
   async function closeYearAndCarryForward() {
     const confirmed = window.confirm(
-      `Finalisasi TW4 tahun ${selectedYear}?\n\n` +
-        `Rekomendasi yang belum selesai akan dibawa ke TW1 tahun ${
+      `Finalisasi tahunan ${selectedYear}?\n\n` +
+        `Seluruh rekomendasi yang belum selesai dari TW1 sampai TW4 ` +
+        `akan dibawa ke tahun ${
           selectedYear + 1
-        }. Rekomendasi SUDAH_TUNTAS tidak akan dibawa.\n\n` +
+        } dengan status Belum Ditentukan.\n\n` +
+        `Rekomendasi SUDAH_TUNTAS tidak akan dibawa.\n\n` +
+        `Riwayat dan snapshot capaian triwulan sebelumnya tetap dipertahankan.\n\n` +
         `Apakah kamu yakin ingin melanjutkan?`
     );
 
@@ -453,34 +471,96 @@ export default function DashboardPage() {
         },
         body: JSON.stringify({
           year: selectedYear,
-          triwulan: 4,
+          action: "FINALISASI_TAHUN",
         }),
       });
 
       const result = await response.json();
 
       if (!response.ok || result?.ok === false) {
-        throw new Error(result?.message || "Gagal melakukan finalisasi TW4.");
+        throw new Error(
+          result?.message || "Gagal melakukan finalisasi tahunan."
+        );
+      }
+
+      await loadDashboard(selectedYear);
+
+      const carryForward = result?.carry_forward;
+
+      alert(
+        `Finalisasi tahunan ${selectedYear} berhasil.\n\n` +
+          `${carryForward?.jumlah_rekomendasi_dibawa ?? 0} rekomendasi ` +
+          `berhasil dibawa ke tahun ${
+            selectedYear + 1
+          } dengan status Belum Ditentukan.\n\n` +
+          `${carryForward?.jumlah_rekomendasi_sudah_ada ?? 0} rekomendasi ` +
+          `sudah tersedia di tahun tujuan.\n\n` +
+          `${carryForward?.jumlah_rekomendasi_dilewati ?? 0} rekomendasi ` +
+          `dilewati.`
+      );
+    } catch (error) {
+      console.error("FINALISASI TAHUNAN:", error);
+
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Terjadi kesalahan saat finalisasi tahunan."
+      );
+    } finally {
+      setFinalizingYear(false);
+    }
+  }
+
+  async function cancelYearFinalization() {
+    const confirmed = window.confirm(
+      `Batalkan finalisasi tahunan ${selectedYear}?\n\n` +
+        `Rekomendasi hasil carry-forward akan dikembalikan dari tahun ${
+          selectedYear + 1
+        }.\n\nLanjutkan?`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setCancellingYear(true);
+
+      const response = await fetch("/api/dashboard/capaian", {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          year: selectedYear,
+          action: "BATALKAN_FINALISASI_TAHUN",
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok || result?.ok === false) {
+        throw new Error(
+          result?.message || "Gagal membatalkan finalisasi tahunan."
+        );
       }
 
       await loadDashboard(selectedYear);
 
       alert(
-        `TW4 tahun ${selectedYear} berhasil difinalisasi.\n\n` +
-          `${
-            result?.carry_forward?.jumlah_rekomendasi_dibawa ?? 0
-          } rekomendasi belum selesai dibawa ke TW1 tahun ${selectedYear + 1}.`
+        `Finalisasi tahunan ${selectedYear} berhasil dibatalkan.\n\n` +
+          `Rekomendasi yang dipulihkan: ${
+            result?.data?.rekomendasi_dipulihkan ?? 0
+          }`
       );
     } catch (error) {
-      console.error("FINALISASI TW4:", error);
+      console.error("BATAL FINALISASI TAHUNAN:", error);
 
       alert(
         error instanceof Error
           ? error.message
-          : "Terjadi kesalahan saat finalisasi TW4."
+          : "Gagal membatalkan finalisasi tahunan."
       );
     } finally {
-      setFinalizingYear(false);
+      setCancellingYear(false);
     }
   }
 
@@ -741,7 +821,7 @@ export default function DashboardPage() {
   const capaianOtomatis = safeNumber(
     capaianData?.capaian_otomatis ?? summary?.capaian
   );
-  const capaianPersen = Math.round(capaianOtomatis * 100);
+  const capaianPersen = capaianOtomatis * 100;
 
   // API mengirim indeks dalam bentuk rasio.
   // Contoh: 0.75 = 75%, sedangkan 1.2 = 120%.
@@ -750,10 +830,7 @@ export default function DashboardPage() {
   );
 
   const indeksCapaianBar = Math.min(120, Math.max(0, indeksCapaianPersen));
-  const isQuarter4Finalized =
-    capaianData?.triwulan?.some(
-      (item) => item.nomor === 4 && item.is_finalized
-    ) ?? false;
+  const isYearFinalized = Boolean(capaianData?.is_year_finalized);
   const dashboardRecommendations = recommendations;
   // Daftar rekomendasi sesuai triwulan aktif yang dipilih.
 
@@ -1204,18 +1281,38 @@ export default function DashboardPage() {
               >
                 + Tambah Rekomendasi
               </Link>
-              <button
-                type="button"
-                onClick={() => void closeYearAndCarryForward()}
-                disabled={finalizingYear || loading || isQuarter4Finalized}
-                className="rounded-xl border border-amber-400 bg-amber-400 px-5 py-3 text-sm font-semibold text-[#071426] shadow-lg transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {isQuarter4Finalized
-                  ? "TW4 Sudah Difinalisasi"
-                  : finalizingYear
-                  ? "Memfinalisasi TW4..."
-                  : "Finalisasi"}
-              </button>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void closeYearAndCarryForward()}
+                  disabled={
+                    finalizingYear ||
+                    cancellingYear ||
+                    loading ||
+                    isYearFinalized
+                  }
+                  className="rounded-xl border border-amber-400 bg-amber-400 px-5 py-3 text-sm font-semibold text-[#071426] shadow-lg transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isYearFinalized
+                    ? "Tahun Sudah Difinalisasi"
+                    : finalizingYear
+                    ? "Memfinalisasi Tahun..."
+                    : "Finalisasi Tahunan"}
+                </button>
+
+                {isYearFinalized && (
+                  <button
+                    type="button"
+                    onClick={() => void cancelYearFinalization()}
+                    disabled={finalizingYear || loading}
+                    className="rounded-xl bg-red-600 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
+                  >
+                    Batalkan Finalisasi Tahunan
+                  </button>
+                )}
+              </div>
+
               <Link
                 href={`/laporan?year=${selectedYear}`}
                 className="rounded-xl border border-white/20 bg-white/10 px-5 py-3 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/20"
@@ -1366,7 +1463,12 @@ export default function DashboardPage() {
                       Capaian Saat Ini
                     </p>
                     <p className="mt-1 text-3xl font-extrabold text-blue-600">
-                      {loading ? "—" : `${capaianPersen}%`}
+                      {loading
+                        ? "—"
+                        : `${capaianPersen.toLocaleString("id-ID", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}%`}
                     </p>
                   </div>
                 </div>
@@ -1583,7 +1685,7 @@ export default function DashboardPage() {
                     <p className="text-lg font-bold text-[#071426]">
                       {loading ? "—" : item?.total_rekomendasi ?? 0}
                     </p>
-                    {item?.is_finalized ? (
+                    {quarter !== 4 && item?.is_finalized ? (
                       <button
                         type="button"
                         disabled={

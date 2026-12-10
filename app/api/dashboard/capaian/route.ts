@@ -117,7 +117,7 @@ async function ensureQuarterHistoryTable() {
         REFERENCES public.recommendations(id)
         ON DELETE CASCADE,
       tahun_periode INTEGER NOT NULL,
-      triwulan SMALLINT NOT NULL
+      triwulan SMALLINT
         CHECK (triwulan BETWEEN 1 AND 4),
       follow_up_status VARCHAR(50) NOT NULL,
       saldo_status VARCHAR(50) NOT NULL,
@@ -893,22 +893,30 @@ async function getSummaryTriwulanHistory(year: number, quarter: number) {
       ) h ON TRUE
 
       WHERE r.asal_recommendation_id IS NULL
-      AND COALESCE(r.triwulan_tidak_ditentukan, FALSE) = FALSE
+
       AND (
         h.id IS NOT NULL
-
-          OR (
-            NOT EXISTS (
-              SELECT 1
-              FROM public.recommendation_quarter_history existing_history
-              WHERE existing_history.recommendation_id = r.id
-                AND existing_history.tahun_periode = $1
-                AND existing_history.is_active = TRUE
-                AND existing_history.is_folder_fallback = FALSE
-            )
-            AND folder_quarter.triwulan_aktif = $2
+        OR COALESCE(r.triwulan_tidak_ditentukan, FALSE) = FALSE
+      )
+      
+      AND (
+        h.id IS NOT NULL
+      
+        OR (
+          r.tahun_periode = $1
+      
+          AND NOT EXISTS (
+            SELECT 1
+            FROM public.recommendation_quarter_history existing_history
+            WHERE existing_history.recommendation_id = r.id
+              AND existing_history.tahun_periode = $1
+              AND existing_history.is_active = TRUE
+              AND existing_history.is_folder_fallback = FALSE
           )
+      
+          AND folder_quarter.triwulan_aktif = $2
         )
+      )
     )
 
     SELECT
@@ -1310,12 +1318,13 @@ async function createFolderFallbackHistory(
       AND COALESCE(fq.lha_number, '') = COALESCE(r.lha_number, '')
       AND fq.tahun_periode = $1
 
+     
+
       WHERE r.asal_recommendation_id IS NULL
       AND r.tahun_periode = $1
       AND COALESCE(r.triwulan_tidak_ditentukan, FALSE) = FALSE
       AND fq.triwulan_aktif = $2
-     
-
+    
       AND NOT EXISTS (
         SELECT 1
         FROM public.recommendation_quarter_history existing_history
@@ -1324,6 +1333,7 @@ async function createFolderFallbackHistory(
           AND existing_history.is_active = TRUE
           AND existing_history.is_folder_fallback = FALSE
       )
+    
 
       ON CONFLICT (recommendation_id, tahun_periode, triwulan)
       DO UPDATE SET
@@ -1470,17 +1480,21 @@ async function carryForwardFolderPositions(
       if (previousActiveQuarter !== targetQuarter) {
         const updateResult = await client.query(
           `
-          UPDATE public.recommendation_folder_quarter
-          SET
-            triwulan_aktif = $1,
-            updated_at = CURRENT_TIMESTAMP
-          WHERE id = $2
-          RETURNING id
-          `,
+  UPDATE public.recommendation_folder_quarter
+  SET
+    triwulan_aktif = $1,
+    updated_at = CURRENT_TIMESTAMP
+  WHERE id = $2
+  RETURNING
+    id,
+    triwulan,
+    triwulan_aktif
+  `,
           [targetQuarter, folderRow.id]
         );
 
         if (updateResult.rows.length > 0) {
+          folderRow = updateResult.rows[0];
           actionType = "UPDATED";
           appliedQuarter = previousQuarter;
         }
@@ -1630,7 +1644,7 @@ async function carryForwardUnfinishedRecommendations(
       FROM public.recommendation_quarter_history
       WHERE recommendation_id = $1
         AND tahun_periode = $2
-        AND triwulan = $3
+        AND triwulan IS NOT DISTINCT FROM $3
       FOR UPDATE
       `,
       [item.id, targetYear, targetQuarter]
@@ -1907,7 +1921,7 @@ async function carryForwardYearFolderPositions(
           triwulan,
           triwulan_aktif
         )
-        VALUES ($1, $2, $3, $4, 1, 1)
+        VALUES ($1, $2, $3, $4, NULL, NULL)
         ON CONFLICT (
           source,
           category,
@@ -1968,12 +1982,13 @@ async function carryForwardYearFolderPositions(
           ? null
           : Number(folderRow.triwulan_aktif);
 
-      if (previousActiveQuarter !== 1) {
+      if (previousQuarter !== null || previousActiveQuarter !== null) {
         const updateResult = await client.query(
           `
           UPDATE public.recommendation_folder_quarter
           SET
-            triwulan_aktif = 1,
+            triwulan = NULL,
+            triwulan_aktif = NULL,
             updated_at = CURRENT_TIMESTAMP
           WHERE id = $1
           RETURNING
@@ -2071,7 +2086,7 @@ async function carryForwardUnfinishedRecommendationsForYear(
   year: number
 ) {
   const targetYear = year + 1;
-  const targetQuarter = 1;
+  const targetQuarter: number | null = null;
 
   // Ambil satu status aktif terakhir per rekomendasi dari TW1-TW4.
   // Bila belum memiliki riwayat aktif, gunakan status utama rekomendasi
@@ -2089,9 +2104,8 @@ async function carryForwardUnfinishedRecommendationsForYear(
       FROM public.recommendation_quarter_history qh
       WHERE qh.tahun_periode = $1
         AND qh.is_active = TRUE
-      ORDER BY
+        ORDER BY
         qh.recommendation_id,
-        qh.triwulan DESC,
         qh.updated_at DESC,
         qh.id DESC
     ),
@@ -2102,8 +2116,19 @@ async function carryForwardUnfinishedRecommendationsForYear(
         r.category,
         r.lha_number,
         lh.id AS source_history_id,
-        COALESCE(lh.triwulan, folder_quarter.triwulan_aktif)
-          AS source_quarter,
+        CASE
+        -- Jika ada riwayat aktif, hormati nilai triwulannya,
+        -- termasuk NULL atau Belum Ditentukan.
+        WHEN lh.id IS NOT NULL
+          THEN lh.triwulan
+      
+        -- Gunakan penanda lama jika belum ada riwayat aktif.
+        WHEN COALESCE(r.triwulan_tidak_ditentukan, FALSE) = TRUE
+          THEN NULL::SMALLINT
+      
+        -- Gunakan posisi folder jika riwayat individu belum tersedia.
+        ELSE folder_quarter.triwulan_aktif
+      END AS source_quarter,
         COALESCE(
           NULLIF(TRIM(lh.follow_up_status), ''),
           NULLIF(TRIM(r.follow_up_status), ''),
@@ -2138,7 +2163,8 @@ async function carryForwardUnfinishedRecommendationsForYear(
     )
     SELECT *
     FROM effective_recommendations
-    WHERE UPPER(TRIM(COALESCE(follow_up_status, ''))) <> 'SUDAH_TUNTAS'
+    WHERE UPPER(TRIM(COALESCE(follow_up_status, '')))
+      NOT IN ('SUDAH_TUNTAS', 'TL_SUDAH_TUNTAS')
     ORDER BY id
     `,
     [year]
@@ -2187,7 +2213,7 @@ async function carryForwardUnfinishedRecommendationsForYear(
       FROM public.recommendation_quarter_history
       WHERE recommendation_id = $1
         AND tahun_periode = $2
-        AND triwulan = $3
+        AND triwulan IS NOT DISTINCT FROM $3
       FOR UPDATE
       `,
       [item.id, targetYear, targetQuarter]
@@ -2216,8 +2242,7 @@ async function carryForwardUnfinishedRecommendationsForYear(
           updated_at
         )
         VALUES ($1, $2, $3, $4, $5, $6, FALSE, TRUE, $7, $8, FALSE, NULL, CURRENT_TIMESTAMP)
-        ON CONFLICT (recommendation_id, tahun_periode, triwulan)
-        DO NOTHING
+        ON CONFLICT DO NOTHING
         RETURNING id, updated_at
         `,
         [
@@ -2701,21 +2726,30 @@ export async function POST(request: Request) {
         ) h ON TRUE
     
         WHERE r.asal_recommendation_id IS NULL
-        AND COALESCE(r.triwulan_tidak_ditentukan, FALSE) = FALSE
+
         AND (
           h.id IS NOT NULL
+          OR COALESCE(r.triwulan_tidak_ditentukan, FALSE) = FALSE
+        )
+        
+        AND (
+          h.id IS NOT NULL
+        
           OR (
-            NOT EXISTS (
-                SELECT 1
-                FROM public.recommendation_quarter_history existing_history
-                WHERE existing_history.recommendation_id = r.id
-                  AND existing_history.tahun_periode = $1
-                  AND existing_history.is_active = TRUE
-                  AND existing_history.is_folder_fallback = FALSE
-              )
-              AND folder_quarter.triwulan_aktif = $2
+            r.tahun_periode = $1
+        
+            AND NOT EXISTS (
+              SELECT 1
+              FROM public.recommendation_quarter_history existing_history
+              WHERE existing_history.recommendation_id = r.id
+                AND existing_history.tahun_periode = $1
+                AND existing_history.is_active = TRUE
+                AND existing_history.is_folder_fallback = FALSE
             )
+        
+            AND folder_quarter.triwulan_aktif = $2
           )
+        )
       )
     
       SELECT
@@ -2964,26 +2998,84 @@ async function rollbackYearFinalization(client: PoolClient, year: number) {
   // =====================================================
   // 1. PERIKSA RIWAYAT REKOMENDASI
   // =====================================================
+
   const changedHistoryResult = await client.query(
     `
     SELECT COUNT(*)::int AS total
     FROM public.recommendation_year_carry_forward yf
+
     LEFT JOIN public.recommendation_quarter_history h
       ON h.id = yf.target_history_id
+
+    LEFT JOIN LATERAL (
+      SELECT successor.id
+      FROM public.recommendation_quarter_history successor
+      WHERE successor.recommendation_id = yf.recommendation_id
+        AND successor.tahun_periode = yf.target_year
+        AND successor.id <> yf.target_history_id
+        AND successor.triwulan IS NULL
+        AND successor.is_active = TRUE
+        AND successor.is_finalized = FALSE
+
+        AND successor.follow_up_status
+          IS NOT DISTINCT FROM yf.applied_follow_up_status
+
+        AND successor.saldo_status
+          IS NOT DISTINCT FROM yf.applied_saldo_status
+
+        AND successor.capaian
+          IS NOT DISTINCT FROM yf.applied_capaian
+
+        AND successor.carry_forward_from_year
+          IS NOT DISTINCT FROM yf.source_year
+
+        AND successor.carry_forward_from_quarter
+          IS NOT DISTINCT FROM yf.source_quarter
+
+        AND successor.is_folder_fallback = FALSE
+        AND successor.folder_fallback_applied_at IS NULL
+
+      ORDER BY successor.updated_at DESC, successor.id DESC
+      LIMIT 1
+    ) replacement ON TRUE
+
     WHERE yf.source_year = $1
       AND yf.target_year = $2
       AND (
         h.id IS NULL
-        OR h.is_active IS DISTINCT FROM TRUE
+
+        OR (
+          h.is_active IS DISTINCT FROM TRUE
+          AND replacement.id IS NULL
+        )
+
         OR h.is_finalized IS DISTINCT FROM FALSE
-        OR h.follow_up_status IS DISTINCT FROM yf.applied_follow_up_status
-        OR h.saldo_status IS DISTINCT FROM yf.applied_saldo_status
-        OR h.capaian IS DISTINCT FROM yf.applied_capaian
-        OR h.carry_forward_from_year IS DISTINCT FROM yf.source_year
-        OR h.carry_forward_from_quarter IS DISTINCT FROM yf.source_quarter
+
+        OR h.follow_up_status
+          IS DISTINCT FROM yf.applied_follow_up_status
+
+        OR h.saldo_status
+          IS DISTINCT FROM yf.applied_saldo_status
+
+        OR h.capaian
+          IS DISTINCT FROM yf.applied_capaian
+
+        OR h.carry_forward_from_year
+          IS DISTINCT FROM yf.source_year
+
+        OR h.carry_forward_from_quarter
+          IS DISTINCT FROM yf.source_quarter
+
         OR h.is_folder_fallback IS DISTINCT FROM FALSE
-OR h.folder_fallback_applied_at IS NOT NULL
-OR h.updated_at IS DISTINCT FROM yf.target_history_updated_at
+
+        OR h.folder_fallback_applied_at IS NOT NULL
+
+        OR (
+          h.is_active = TRUE
+          AND DATE_TRUNC('milliseconds', h.updated_at)
+            IS DISTINCT FROM
+            DATE_TRUNC('milliseconds', yf.target_history_updated_at)
+        )
       )
     `,
     [year, targetYear]
@@ -3015,11 +3107,22 @@ OR h.updated_at IS DISTINCT FROM yf.target_history_updated_at
       AND cf.target_year = $2
       AND (
         (cf.action_type = 'UPDATED' AND f.id IS NULL)
+      
         OR (
           f.id IS NOT NULL
+      
+          AND NOT (
+            cf.action_type = 'CREATED'
+            AND f.triwulan IS NULL
+            AND f.triwulan_aktif IS NULL
+          )
+      
           AND (
             f.triwulan IS DISTINCT FROM cf.applied_triwulan
-            OR f.triwulan_aktif IS DISTINCT FROM cf.applied_triwulan_aktif
+      
+            OR f.triwulan_aktif
+              IS DISTINCT FROM cf.applied_triwulan_aktif
+      
             OR TO_CHAR(
               f.updated_at AT TIME ZONE 'UTC',
               'YYYY-MM-DD HH24:MI:SS.US'
@@ -3111,7 +3214,7 @@ OR h.updated_at IS DISTINCT FROM yf.target_history_updated_at
     WHERE yf.target_history_id = h.id
       AND yf.source_year = $1
       AND yf.target_year = $2
-      AND h.is_active = TRUE
+      
       AND h.carry_forward_from_year = yf.source_year
       AND h.carry_forward_from_quarter
         IS NOT DISTINCT FROM yf.source_quarter
@@ -3129,6 +3232,40 @@ OR h.updated_at IS DISTINCT FROM yf.target_history_updated_at
         "Transaksi dibatalkan agar data tetap konsisten."
     );
   }
+  // Nonaktifkan riwayat NULL pengganti yang dibuat
+  // setelah proses carry-forward tahunan.
+  // Data tetap disimpan sebagai riwayat.
+  const deactivateReplacementHistoryResult = await client.query(
+    `
+  UPDATE public.recommendation_quarter_history AS successor
+  SET
+    is_active = FALSE,
+    updated_at = CURRENT_TIMESTAMP
+  FROM public.recommendation_year_carry_forward yf
+  WHERE yf.source_year = $1
+    AND yf.target_year = $2
+    AND successor.recommendation_id = yf.recommendation_id
+    AND successor.tahun_periode = yf.target_year
+    AND successor.id <> yf.target_history_id
+    AND successor.triwulan IS NULL
+    AND successor.is_active = TRUE
+    AND successor.is_finalized = FALSE
+    AND successor.follow_up_status
+      IS NOT DISTINCT FROM yf.applied_follow_up_status
+    AND successor.saldo_status
+      IS NOT DISTINCT FROM yf.applied_saldo_status
+    AND successor.capaian
+      IS NOT DISTINCT FROM yf.applied_capaian
+    AND successor.carry_forward_from_year
+      IS NOT DISTINCT FROM yf.source_year
+    AND successor.carry_forward_from_quarter
+      IS NOT DISTINCT FROM yf.source_quarter
+    AND successor.is_folder_fallback = FALSE
+    AND successor.folder_fallback_applied_at IS NULL
+  RETURNING successor.id
+  `,
+    [year, targetYear]
+  );
 
   // =====================================================
   // 5. PULIHKAN POSISI FOLDER
@@ -3180,7 +3317,10 @@ OR h.updated_at IS DISTINCT FROM yf.target_history_updated_at
       if (Number(result.rowCount ?? 0) === 0) {
         const stillExists = await client.query(
           `
-          SELECT id
+          SELECT
+  id,
+  triwulan,
+  triwulan_aktif
           FROM public.recommendation_folder_quarter
           WHERE source = $1
             AND category = $2
@@ -3191,10 +3331,22 @@ OR h.updated_at IS DISTINCT FROM yf.target_history_updated_at
           [record.source, record.category, record.lha_number, targetYear]
         );
 
-        if (stillExists.rows.length > 0) {
-          throw new Error(
-            `Folder ${record.lha_number} berubah saat pembatalan. ` +
-              `Transaksi dihentikan agar perubahan manual tidak tertimpa.`
+        const currentFolder = stillExists.rows[0];
+
+        if (currentFolder) {
+          const sengajaBelumDitentukan =
+            currentFolder.triwulan === null &&
+            currentFolder.triwulan_aktif === null;
+
+          if (!sengajaBelumDitentukan) {
+            throw new Error(
+              `Folder ${record.lha_number} berubah saat pembatalan. ` +
+                `Transaksi dihentikan agar perubahan manual tidak tertimpa.`
+            );
+          }
+
+          console.log(
+            `Folder ${record.lha_number} tetap dipertahankan sebagai Belum Ditentukan.`
           );
         }
       }

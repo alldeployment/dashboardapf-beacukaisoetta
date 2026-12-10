@@ -161,8 +161,33 @@ function getActiveQuarter(item: Recommendation): number | null {
 }
 
 function normalizeStatus(status: string) {
-  if (status === "BELUM_TUNTAS") return "SUDAH_TL";
-  return status;
+  const normalized = (status ?? "").trim().toUpperCase();
+
+  if (normalized === "BELUM_TUNTAS" || normalized === "TL_BELUM_TUNTAS") {
+    return "SUDAH_TL";
+  }
+
+  if (normalized === "TL_SUDAH_TUNTAS") {
+    return "SUDAH_TUNTAS";
+  }
+
+  return normalized;
+}
+
+// Menghitung capaian berdasarkan status tindak lanjut.
+// Tidak membatasi perhitungan berdasarkan status saldo.
+function getCapaianByStatus(status: string): number {
+  const normalized = normalizeStatus(status);
+
+  if (normalized === "SUDAH_TUNTAS") {
+    return 100;
+  }
+
+  if (normalized === "SUDAH_TL") {
+    return 70;
+  }
+
+  return 0;
 }
 
 function getStatusLabel(status: string) {
@@ -361,7 +386,7 @@ export default function RekomendasiPage() {
           (item: Recommendation) => ({
             ...item,
             id: Number(item.id),
-            capaian: Number(item.capaian) || 0,
+            capaian: getCapaianByStatus(item.follow_up_status),
             recommendation_number: Number(item.recommendation_number) || 1,
             recommendation_count: Number(item.recommendation_count) || 1,
             follow_up_status: item.follow_up_status || "",
@@ -635,19 +660,14 @@ export default function RekomendasiPage() {
           (a.recommendation_number || 0) - (b.recommendation_number || 0)
       );
 
-      // Hanya rekomendasi MASUK_SALDO yang dihitung dalam capaian folder.
-      const saldoItems = sortedItems.filter(
-        (item) =>
-          (item.saldo_status ?? "").trim().toUpperCase() === "MASUK_SALDO"
-      );
-
-      const totalCapaian = saldoItems.reduce(
-        (total, item) => total + (Number(item.capaian) || 0),
+      // Seluruh rekomendasi dihitung tanpa membatasi status saldo.
+      const totalCapaian = sortedItems.reduce(
+        (total, item) => total + getCapaianByStatus(item.follow_up_status),
         0
       );
 
       const folderCapaian =
-        saldoItems.length > 0 ? totalCapaian / saldoItems.length : 0;
+        sortedItems.length > 0 ? totalCapaian / sortedItems.length : 0;
 
       const first = sortedItems[0];
 
@@ -698,18 +718,14 @@ export default function RekomendasiPage() {
    * CAPAIAN OTOMATIS SESUAI FILTER
    */
   const filteredAutomaticCapaian = useMemo(() => {
-    const saldoItems = filteredData.filter(
-      (item) => (item.saldo_status ?? "").trim().toUpperCase() === "MASUK_SALDO"
-    );
+    if (filteredData.length === 0) return 0;
 
-    if (saldoItems.length === 0) return 0;
-
-    const total = saldoItems.reduce(
-      (sum, item) => sum + (Number(item.capaian) || 0),
+    const totalCapaian = filteredData.reduce(
+      (total, item) => total + getCapaianByStatus(item.follow_up_status),
       0
     );
 
-    return total / saldoItems.length;
+    return totalCapaian / filteredData.length;
   }, [filteredData]);
 
   /*
