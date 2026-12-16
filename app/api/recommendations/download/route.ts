@@ -110,6 +110,30 @@ function createTable(
         })
     ),
   });
+  function textParagraphs(value: unknown): Paragraph[] {
+    const content = textValue(value);
+
+    const lines = content
+      .replace(/\r\n/g, "\n")
+      .replace(/\r/g, "\n")
+      .split("\n");
+
+    return lines.map(
+      (line) =>
+        new Paragraph({
+          alignment: AlignmentType.LEFT,
+          spacing: {
+            after: line.trim() === "" ? 120 : 80,
+          },
+          children: [
+            new TextRun({
+              text: line.length > 0 ? line : " ",
+              size: 16,
+            }),
+          ],
+        })
+    );
+  }
 
   const dataRows = rows.map(
     (row) =>
@@ -127,17 +151,8 @@ function createTable(
                 left: 100,
                 right: 100,
               },
-              verticalAlign: VerticalAlign.CENTER,
-              children: [
-                new Paragraph({
-                  children: [
-                    new TextRun({
-                      text: textValue(value),
-                      size: 16,
-                    }),
-                  ],
-                }),
-              ],
+              verticalAlign: VerticalAlign.TOP,
+              children: textParagraphs(value),
             })
         ),
       })

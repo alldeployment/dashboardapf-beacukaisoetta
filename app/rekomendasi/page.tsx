@@ -1983,7 +1983,7 @@ function DetailBox({ title, value }: { title: string; value?: string | null }) {
         {title}
       </div>
 
-      <div className="rounded-xl border border-slate-100 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
+      <div className="whitespace-pre-wrap break-words rounded-xl border border-slate-100 bg-slate-50 p-4 text-sm leading-7 text-slate-700">
         {value?.trim() || "-"}
       </div>
     </div>
