@@ -958,7 +958,7 @@ export default function LaporanPage() {
                   </th>
 
                   <th className="px-5 py-3.5 text-center text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Rek.
+                    No. Temuan
                   </th>
 
                   <th className="px-5 py-3.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -1015,7 +1015,7 @@ export default function LaporanPage() {
 
                     <td className="px-5 py-4 text-center">
                       <span className="text-xs font-bold text-[#071426]">
-                        {item.recommendation_count}
+                        {item.no_temuan || "-"}
                       </span>
                     </td>
 
